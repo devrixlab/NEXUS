@@ -1,7 +1,16 @@
-# NEXUS — Modular Userbot Core
+# NEXUS
 
-Модульный Telegram Userbot на Python с использованием Telethon.
+**BEYOND TELEGRAM.**
 
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+
+A modular Telegram Userbot built with Python and Telethon.
+
+## License
+
+NEXUS is licensed under the GNU General Public License v3.0.
+
+See the [LICENSE](LICENSE) file for details.
 NEXUS поддерживает Hikka-совместимые модули, динамическую загрузку модулей и пользовательские конфигурации.
 
 ## Требования
