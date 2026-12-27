@@ -1,0 +1,43 @@
+# Byte-compiled / virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+
+# Secrets & local overrides
+.env
+.env.*
+!.env.example
+config_local.py
+
+# Telethon session files
+*.session
+*.session-journal
+
+# Runtime data & state
+hikka_data/
+boss_cooldowns.json
+config_userbot.json
+
+# Logs
+*.log
+logs/
+
+# Editors & OS artifacts
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Personal and test files
+notes.db
+notes.json
+qr_login.py
+test_breakaway.py
+test_job.py
+backups/
+/erbot_session.session q
