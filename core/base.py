@@ -41,6 +41,3 @@ def command(pattern: str):
     return decorator
 
 
-API_ID = REMOVED_SECRET
-API_HASH = "REMOVED_SECRET"
-PREFIX = "."
