@@ -73,8 +73,6 @@ https://my.telegram.org
 - notes
 - triggers
 
-Auto_Farm, AutoBoss и BossCooldownNotifier
-не входят в публичный релиз.
 
 ## Безопасность
 
