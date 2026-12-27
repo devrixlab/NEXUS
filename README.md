@@ -23,7 +23,7 @@ NEXUS поддерживает Hikka-совместимые модули, дин
 
 1. Склонируйте репозиторий:
 
-   git clone https://github.com/USERNAME/NEXUS.git
+   git clone https://github.com/devrixlab/NEXUS.git
 
 2. Перейдите в папку:
 
@@ -92,4 +92,6 @@ Auto_Farm, AutoBoss и BossCooldownNotifier
 
 ## Лицензия
 
-MIT License.
+NEXUS распространяется под лицензией GNU General Public License v3.0 (GPL-3.0).
+
+Полный текст лицензии находится в файле [LICENSE](LICENSE).
