@@ -118,32 +118,39 @@ async def authorize(client):
     else:
         qr = await client.qr_login()
 
-        print("\nОтсканируйте QR-код через Telegram:")
-        print("Настройки → Устройства → Подключить устройство\n")
+        while True:
+            print("\nОтсканируйте QR-код через Telegram:")
+            print("Настройки → Устройства → Подключить устройство\n")
 
-        try:
-            import qrcode
+            try:
+                import qrcode
 
-            image = qrcode.QRCode(border=1)
-            image.add_data(qr.url)
-            image.make(fit=True)
-            image.print_ascii(invert=True)
+                image = qrcode.QRCode(border=1)
+                image.add_data(qr.url)
+                image.make(fit=True)
+                image.print_ascii(invert=True)
 
-        except ImportError:
-            print("QR-ссылка:", qr.url)
-            print("Для отображения QR установите qrcode[pil].")
+            except ImportError:
+                print("QR-ссылка:", qr.url)
+                print("Для отображения QR установите qrcode[pil].")
 
-        try:
-            await qr.wait()
-        except SessionPasswordNeededError:
-            password = getpass.getpass("Введите пароль 2FA: ")
-            await client.sign_in(password=password)
+            try:
+                await qr.wait()
+                break
+
+            except asyncio.TimeoutError:
+                print("\n[Auth] QR-код истёк. Создаю новый...")
+                await qr.recreate()
+
+            except SessionPasswordNeededError:
+                password = getpass.getpass("Введите пароль 2FA: ")
+                await client.sign_in(password=password)
+                break
 
     if not await client.is_user_authorized():
         raise RuntimeError("Не удалось авторизовать Telegram-аккаунт.")
 
     print("[Auth] Авторизация успешно завершена.")
-
 
 class TelegramLogHandler(logging.Handler):
     def __init__(self, client, chat_id):
