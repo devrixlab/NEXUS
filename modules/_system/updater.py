@@ -16,14 +16,29 @@ class UpdaterMod(loader.Module):
         "checking": "🔎 Проверяю обновления…",
         "no_git": "❌ Это не git-репозиторий (нет .git). Обновление невозможно.",
         "up_to_date": "✅ Обновлений нет. Вы на последнем коммите.",
+        "dirty": (
+            "⚠️ Рабочая директория содержит локальные изменения. "
+            "Сначала сохраните или отмените их."
+        ),
         "pulling": "⬇️ Обновляю из репозитория…",
         "pulled": "✅ Обновлено. Перезапускаю…",
-        "pull_failed": "❌ Ошибка git pull: <code>{err}</code>",
-        "req_changed": "📦 requirements.txt изменился, ставлю зависимости…",
+        "pull_failed": "❌ Ошибка Git: <code>{err}</code>",
+        "req_changed": "📦 requirements.txt изменился, устанавливаю зависимости…",
         "req_installed": "✅ Зависимости установлены.",
-        "req_failed": "❌ Ошибка установки зависимостей: <code>{err}</code>",
+        "req_failed": (
+            "❌ Ошибка установки зависимостей: <code>{err}</code>\n"
+            "Попытка вернуть предыдущую версию кода…"
+        ),
+        "rollback_success": (
+            "↩️ Код возвращён к предыдущему коммиту. "
+            "Перезапуск отменён."
+        ),
+        "rollback_failed": (
+            "❌ Не удалось вернуть предыдущий коммит: <code>{err}</code>\n"
+            "Требуется ручная проверка."
+        ),
         "restarting": "🔄 Перезапуск…",
-        "not_git_repo": "❌ Нет .git — обновление через git невозможно.",
+        "no_upstream": "❌ Не настроена upstream-ветка Git.",
     }
 
     def __init__(self, client, prefix="/"):
@@ -42,11 +57,11 @@ class UpdaterMod(loader.Module):
             ),
         )
 
-    # -------- git helpers --------
+    # Git helpers
 
     def _run_git(self, args, timeout=60):
         try:
-            res = subprocess.run(
+            result = subprocess.run(
                 ["git"] + args,
                 capture_output=True,
                 text=True,
@@ -56,20 +71,28 @@ class UpdaterMod(loader.Module):
             )
 
             return (
-                res.returncode,
-                (res.stdout or "").strip(),
-                (res.stderr or "").strip(),
+                result.returncode,
+                (result.stdout or "").strip(),
+                (result.stderr or "").strip(),
             )
 
         except Exception as error:
             return 1, "", str(error)
 
+
+    def _escape(self, value):
+        return utils.escape_html(str(value or ""))[-300:]
+
+    async def _send_git_error(self, message, error):
+        await utils.answer(
+            message,
+            self.strings["pull_failed"].format(
+                err=self._escape(error)
+            ),
+        )
     def _is_git_repo(self):
         return os.path.exists(".git")
-
-    # -------- restart --------
-
-        # -------- restart --------
+    # Restart
 
     async def _restart(self):
         """Перезапуск NEXUS через основной механизм приложения."""
@@ -77,9 +100,7 @@ class UpdaterMod(loader.Module):
         self.client._nexus_restart_requested = True
         self.client.disconnect()
 
-    # -------- commands --------
-
-    # -------- commands --------
+    # Commands
 
     @loader.command()
     async def source(self, message):
@@ -88,7 +109,7 @@ class UpdaterMod(loader.Module):
         await utils.answer(
             message,
             self.strings["source"].format(
-                url=self.config["GitOriginUrl"]
+                url=self._escape(self.config["GitOriginUrl"])
             ),
         )
 
@@ -96,111 +117,138 @@ class UpdaterMod(loader.Module):
     async def update(self, message):
         """Обновить юзербот из git-репозитория."""
 
-        args = utils.get_args_raw(message).strip()
-        force = "-f" in args.split()
+        args = utils.get_args_raw(message).strip().split()
+        force = "-f" in args
 
         if not self._is_git_repo():
-            await utils.answer(
-                message,
-                self.strings["no_git"],
-            )
+            await utils.answer(message, self.strings["no_git"])
             return
 
-        await utils.answer(
-            message,
-            self.strings["checking"],
-        )
+        await utils.answer(message, self.strings["checking"])
 
-        # 1. Получаем изменения с удалённого репозитория.
-        code, out, err = self._run_git(
-            ["fetch", "--all"]
+        # Не перезаписываем локальные изменения пользователя.
+        code, status, error = self._run_git(
+            ["status", "--porcelain"]
         )
 
         if code != 0:
-            await utils.answer(
-                message,
-                self.strings["pull_failed"].format(
-                    err=err or out
-                ),
+            await self._send_git_error(
+                message, error or status
             )
             return
 
-        # 2. Проверяем локальный и удалённый коммиты.
-        code, local_hash, local_error = self._run_git(
+        if status:
+            await utils.answer(message, self.strings["dirty"])
+            return
+
+        # Получаем изменения.
+        code, out, err = self._run_git(["fetch", "--all"])
+
+        if code != 0:
+            await self._send_git_error(message, err or out)
+            return
+
+        # Определяем текущую и удалённую версии.
+        code, local_hash, error = self._run_git(
             ["rev-parse", "HEAD"]
         )
 
         if code != 0:
-            await utils.answer(
-                message,
-                self.strings["pull_failed"].format(
-                    err=local_error or "Не удалось определить локальный коммит."
-                ),
-            )
+            await self._send_git_error(message, error)
             return
 
-        code, remote_hash, remote_error = self._run_git(
-            ["rev-parse", "@{u}"]
+        code, remote_hash, error = self._run_git(
+            ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]
         )
 
         if code != 0:
-            await utils.answer(
-                message,
-                self.strings["pull_failed"].format(
-                    err=remote_error or "Не настроена upstream-ветка."
-                ),
-            )
+            await utils.answer(message, self.strings["no_upstream"])
             return
 
-        if local_hash == remote_hash and not force:
-            await utils.answer(
-                message,
-                self.strings["up_to_date"],
+        if not force:
+            code, remote_commit, error = self._run_git(
+                ["rev-parse", "@{u}"]
             )
-            return
 
-        # 3. Сохраняем старый requirements.txt.
-        req_before = None
+            if code != 0:
+                await self._send_git_error(message, error)
+                return
+
+            if local_hash == remote_commit:
+                await utils.answer(
+                    message, self.strings["up_to_date"]
+                )
+                return
+
+        # Сохраняем старые зависимости.
+        requirements_before = None
 
         if os.path.isfile("requirements.txt"):
-            with open(
-                "requirements.txt",
-                "r",
-                encoding="utf-8",
-            ) as file:
-                req_before = file.read()
+            try:
+                with open(
+                    "requirements.txt",
+                    "r",
+                    encoding="utf-8",
+                ) as file:
+                    requirements_before = file.read()
+            except OSError as error:
+                await self._send_git_error(message, error)
+                return
 
-        # 4. Обновляем репозиторий.
-        await utils.answer(
-            message,
-            self.strings["pulling"],
-        )
+        await utils.answer(message, self.strings["pulling"])
 
+        # Обновляем только fast-forward.
         code, out, err = self._run_git(
             ["pull", "--ff-only"]
         )
 
         if code != 0:
-            await utils.answer(
-                message,
-                self.strings["pull_failed"].format(
-                    err=err or out
-                ),
-            )
+            await self._send_git_error(message, err or out)
             return
 
-        # 5. Проверяем requirements.txt.
-        req_after = None
+         # Проверяем изменения зависимостей.
+        requirements_after = None
 
         if os.path.isfile("requirements.txt"):
-            with open(
-                "requirements.txt",
-                "r",
-                encoding="utf-8",
-            ) as file:
-                req_after = file.read()
+            try:
+                with open(
+                    "requirements.txt",
+                    "r",
+                    encoding="utf-8",
+                ) as file:
+                    requirements_after = file.read()
+            except OSError as error:
+                await self._send_git_error(message, error)
+                return
 
-        if req_before != req_after and req_after:
+        if requirements_before != requirements_after:
+            # Удалённый или пустой requirements.txt — откатываем код.
+            if not requirements_after or not requirements_after.strip():
+                await utils.answer(
+                    message,
+                    "⚠️ requirements.txt удалён или пуст. "
+                    "Возвращаю предыдущую версию кода.",
+                )
+
+                code, out, err = self._run_git(
+                    ["reset", "--hard", local_hash]
+                )
+
+                if code == 0:
+                    await utils.answer(
+                        message,
+                        self.strings["rollback_success"],
+                    )
+                else:
+                    await utils.answer(
+                        message,
+                        self.strings["rollback_failed"].format(
+                            err=self._escape(err or out)
+                        ),
+                    )
+
+                return
+
             await utils.answer(
                 message,
                 self.strings["req_changed"],
@@ -223,26 +271,40 @@ class UpdaterMod(loader.Module):
                     timeout=300,
                 )
 
-            except Exception as error:
-                await utils.answer(
-                    message,
-                    self.strings["req_failed"].format(
-                        err=str(error)[-300:]
-                    ),
+                install_error = (
+                    result.stderr or result.stdout or "Unknown error"
                 )
-                return
 
-            if result.returncode != 0:
+            except Exception as error:
+                result = None
+                install_error = str(error)
+
+            if result is None or result.returncode != 0:
                 await utils.answer(
                     message,
                     self.strings["req_failed"].format(
-                        err=(
-                            result.stderr
-                            or result.stdout
-                            or "Unknown error"
-                        )[-300:]
+                        err=self._escape(install_error)
                     ),
                 )
+
+                # Возвращаем код к предыдущему commit.
+                code, out, err = self._run_git(
+                    ["reset", "--hard", local_hash]
+                )
+
+                if code == 0:
+                    await utils.answer(
+                        message,
+                        self.strings["rollback_success"],
+                    )
+                else:
+                    await utils.answer(
+                        message,
+                        self.strings["rollback_failed"].format(
+                            err=self._escape(err or out)
+                        ),
+                    )
+
                 return
 
             await utils.answer(
@@ -255,7 +317,6 @@ class UpdaterMod(loader.Module):
             self.strings["pulled"],
         )
 
-        # 6. Перезапуск.
         if self.config["AutoRestart"]:
             await asyncio.sleep(1)
             await self._restart()
