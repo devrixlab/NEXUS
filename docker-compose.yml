@@ -1,0 +1,15 @@
+
+services:
+  nexus:
+    build: .
+    container_name: nexus
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    volumes:
+      - .:/app
+
+    stdin_open: true
+    tty: true

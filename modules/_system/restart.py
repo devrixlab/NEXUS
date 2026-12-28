@@ -1,39 +1,39 @@
-# modules/_system/restart.py
-import os
-import sys
 import asyncio
-import subprocess
-from hikka_compat.loader import Module, command
 
-class RestartMod(Module):
-    strings = {"name": "Restart"}
+from .. import loader, utils
+from core.permissions import is_owner
 
-    @command()
-    async def restart(self, event):
-        """Перезапустить юзербот"""
-        print("[Restart] Старт")
-        from modules._system.github_dlm import OWNER_ID
-        if OWNER_ID != 0 and event.sender_id != OWNER_ID:
+
+class RestartMod(loader.Module):
+    """Перезапуск NEXUS через Docker restart policy."""
+
+    strings = {
+        "name": "Restart",
+        "no_access": "❌ <b>Нет доступа.</b> Только для владельца.",
+        "restarting": "🔄 <b>Перезапуск NEXUS...</b>",
+    }
+
+    @loader.command()
+    async def restart(self, message):
+        """Перезапустить юзербота."""
+
+        if not is_owner(message.sender_id):
+            await utils.answer(
+                message,
+                self.strings["no_access"],
+            )
             return
 
-        await event.edit("🔄 <b>Перезапуск юзербота...</b>", parse_mode="html")
-        await asyncio.sleep(1)
-
-        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        main_path = os.path.join(project_root, "main.py")
-
-        # Убираем перенаправление, чтобы видеть ошибки в новом окне
-        flags = (
-            subprocess.CREATE_BREAKAWAY_FROM_JOB
-            | subprocess.CREATE_NEW_CONSOLE
+        await utils.answer(
+            message,
+            self.strings["restarting"],
         )
 
-        print(f"[Restart] Запускаю: {sys.executable} {main_path}")
-        
-        subprocess.Popen(
-            [sys.executable, main_path],
-            cwd=project_root,
-            creationflags=flags
-        )
-        
-        os._exit(0)
+        # Даём Telegram время доставить ответ.
+        await asyncio.sleep(1.5)
+
+        # Сообщаем main.py о намеренном перезапуске.
+        self.client._nexus_restart_requested = True
+
+        # Завершаем соединение.
+        self.client.disconnect()

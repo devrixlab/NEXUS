@@ -41,3 +41,9 @@ test_breakaway.py
 test_job.py
 backups/
 /erbot_session.session q
+# Telegram session backups
+*.session.backup
+
+# Test artifacts
+pytest-temp/
+.pytest_cache/

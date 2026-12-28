@@ -1,108 +1,111 @@
 
-import os
+# core/permissions.py
+
 import json
+import os
 import sqlite3
+
+
+SUDO_DB_PATH = os.path.join(
+    "hikka_data",
+    "SecurityMod.db",
+)
+
+
+def _normalize_user_id(user_id):
+    """Безопасно преобразовать Telegram ID в положительное число."""
+    if user_id is None or isinstance(user_id, bool):
+        return None
+
+    try:
+        user_id = int(user_id)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+    return user_id if user_id > 0 else None
 
 
 def _owner_id():
     """Получить Telegram ID владельца."""
     try:
         from config import OWNER_ID
-        return int(OWNER_ID)
-    except (ImportError, AttributeError, TypeError, ValueError):
-        try:
-            return int(os.getenv("OWNER_ID", "0") or 0)
-        except (TypeError, ValueError):
-            return 0
+
+        owner_id = _normalize_user_id(OWNER_ID)
+        if owner_id is not None:
+            return owner_id
+    except Exception:
+        pass
+
+    return _normalize_user_id(os.getenv("OWNER_ID"))
 
 
-def _normalize_user_id(user_id):
-    """Безопасно преобразовать Telegram ID в int."""
-    if user_id is None:
-        return None
-
-    try:
-        return int(user_id)
-    except (TypeError, ValueError):
-        return None
-
-
-def _load_list(module_name, key):
-    """Загрузить список пользователей из SQLite."""
-    path = os.path.join("hikka_data", f"{module_name}.db")
-
-    if not os.path.isfile(path):
+def _load_sudo_list():
+    """Загрузить список sudo из SQLite."""
+    if not os.path.isfile(SUDO_DB_PATH):
         return []
 
     try:
-        with sqlite3.connect(path) as conn:
-            cur = conn.execute(
+        with sqlite3.connect(SUDO_DB_PATH, timeout=5) as conn:
+            row = conn.execute(
                 "SELECT value FROM data WHERE key = ?",
-                (key,),
-            )
-            row = cur.fetchone()
+                ("sudo",),
+            ).fetchone()
 
         if not row:
             return []
 
         data = json.loads(row[0])
-        return data if isinstance(data, list) else []
 
-    except (sqlite3.Error, json.JSONDecodeError, TypeError, ValueError):
+        if not isinstance(data, list):
+            return []
+
+        result = []
+        for item in data:
+            normalized = _normalize_user_id(item)
+
+            if normalized is not None and normalized not in result:
+                result.append(normalized)
+
+        return result
+
+    except (
+        sqlite3.Error,
+        json.JSONDecodeError,
+        TypeError,
+        ValueError,
+    ):
         return []
-
-
-def _is_in_list(user_id, key):
-    """Проверить наличие пользователя в списке."""
-    user_id = _normalize_user_id(user_id)
-
-    if user_id is None:
-        return False
-
-    for item in _load_list("HikkaSecurity", key):
-        if _normalize_user_id(item) == user_id:
-            return True
-
-    return False
 
 
 def is_owner(user_id):
     """Проверить, является ли пользователь владельцем."""
     user_id = _normalize_user_id(user_id)
-    owner_id = _normalize_user_id(_owner_id())
+    owner_id = _owner_id()
 
-    return (
-        owner_id is not None
-        and owner_id != 0
-        and user_id == owner_id
-    )
+    return owner_id is not None and user_id == owner_id
 
 
 def is_sudo(user_id):
-    """Проверить права владельца или sudo."""
+    """Проверить, является ли пользователь владельцем или sudo."""
+    user_id = _normalize_user_id(user_id)
+
+    if user_id is None:
+        return False
+
     if is_owner(user_id):
         return True
 
-    return _is_in_list(user_id, "sudo")
+    return user_id in _load_sudo_list()
 
 
-def is_trusted(user_id):
-    """Проверить права владельца, sudo или trusted."""
-    if is_sudo(user_id):
-        return True
+def can_run(user_id, owner_only=False):
+    """
+    Проверить права пользователя.
 
-    return _is_in_list(user_id, "trusted")
+    owner_only=True — только владелец.
+    owner_only=False — владелец или sudo.
+    """
+    if owner_only:
+        return is_owner(user_id)
 
-
-def can_run(user_id, allow_trusted=False):
-    """Проверить, может ли пользователь выполнять команду."""
-    if is_owner(user_id):
-        return True
-
-    if is_sudo(user_id):
-        return True
-
-    if allow_trusted and is_trusted(user_id):
-        return True
-
-    return False
+    return is_sudo(user_id)

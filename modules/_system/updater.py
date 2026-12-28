@@ -1,8 +1,9 @@
-# modules/_system/updater.py
+
+import asyncio
 import os
 import subprocess
 import sys
-import time
+
 from .. import loader, utils
 
 
@@ -27,16 +28,17 @@ class UpdaterMod(loader.Module):
 
     def __init__(self, client, prefix="/"):
         super().__init__(client, prefix)
+
         self.config = loader.ModuleConfig(
             loader.ConfigValue(
                 "GitOriginUrl",
                 "https://github.com/your/repo",
-                "URL git-репозитория юзербота"
+                "URL git-репозитория юзербота",
             ),
             loader.ConfigValue(
                 "AutoRestart",
                 True,
-                "Перезапускать после обновления"
+                "Перезапускать после обновления",
             ),
         )
 
@@ -52,99 +54,208 @@ class UpdaterMod(loader.Module):
                 errors="replace",
                 timeout=timeout,
             )
-            return res.returncode, (res.stdout or "").strip(), (res.stderr or "").strip()
-        except Exception as e:
-            return 1, "", str(e)
+
+            return (
+                res.returncode,
+                (res.stdout or "").strip(),
+                (res.stderr or "").strip(),
+            )
+
+        except Exception as error:
+            return 1, "", str(error)
 
     def _is_git_repo(self):
-        return os.path.isdir(".git")
+        return os.path.exists(".git")
 
     # -------- restart --------
 
+        # -------- restart --------
+
     async def _restart(self):
-        """Перезапуск процесса (как в restart.py)."""
-        await self.client.disconnect()
-        os.execv(sys.executable, [sys.executable] + sys.argv)
+        """Перезапуск NEXUS через основной механизм приложения."""
+
+        self.client._nexus_restart_requested = True
+        self.client.disconnect()
+
+    # -------- commands --------
 
     # -------- commands --------
 
     @loader.command()
     async def source(self, message):
         """Показать URL репозитория юзербота."""
+
         await utils.answer(
             message,
-            self.strings["source"].format(url=self.config["GitOriginUrl"]),
+            self.strings["source"].format(
+                url=self.config["GitOriginUrl"]
+            ),
         )
 
     @loader.command()
     async def update(self, message):
         """Обновить юзербот из git-репозитория."""
+
         args = utils.get_args_raw(message).strip()
-        force = "-f" in args
+        force = "-f" in args.split()
 
         if not self._is_git_repo():
-            await utils.answer(message, self.strings["no_git"])
+            await utils.answer(
+                message,
+                self.strings["no_git"],
+            )
             return
 
-        await utils.answer(message, self.strings["checking"])
+        await utils.answer(
+            message,
+            self.strings["checking"],
+        )
 
-        # 1. Проверяем, есть ли изменения
-        code, out, err = self._run_git(["fetch", "--all"])
+        # 1. Получаем изменения с удалённого репозитория.
+        code, out, err = self._run_git(
+            ["fetch", "--all"]
+        )
+
         if code != 0:
-            await utils.answer(message, self.strings["pull_failed"].format(err=err or out))
+            await utils.answer(
+                message,
+                self.strings["pull_failed"].format(
+                    err=err or out
+                ),
+            )
             return
 
-        code, local_hash, _ = self._run_git(["rev-parse", "HEAD"])
-        code2, remote_hash, _ = self._run_git(["rev-parse", "@{u}"])
-        if code == 0 and code2 == 0 and local_hash == remote_hash:
-            await utils.answer(message, self.strings["up_to_date"])
+        # 2. Проверяем локальный и удалённый коммиты.
+        code, local_hash, local_error = self._run_git(
+            ["rev-parse", "HEAD"]
+        )
+
+        if code != 0:
+            await utils.answer(
+                message,
+                self.strings["pull_failed"].format(
+                    err=local_error or "Не удалось определить локальный коммит."
+                ),
+            )
             return
 
-        if not force:
-            # без inline-подтверждения просто продолжаем (или можно добавить кнопки)
-            pass
+        code, remote_hash, remote_error = self._run_git(
+            ["rev-parse", "@{u}"]
+        )
 
-        # 2. Запоминаем requirements.txt до pull
+        if code != 0:
+            await utils.answer(
+                message,
+                self.strings["pull_failed"].format(
+                    err=remote_error or "Не настроена upstream-ветка."
+                ),
+            )
+            return
+
+        if local_hash == remote_hash and not force:
+            await utils.answer(
+                message,
+                self.strings["up_to_date"],
+            )
+            return
+
+        # 3. Сохраняем старый requirements.txt.
         req_before = None
-        if os.path.isfile("requirements.txt"):
-            with open("requirements.txt", "r", encoding="utf-8") as f:
-                req_before = f.read()
 
-        # 3. git pull
-        await utils.answer(message, self.strings["pulling"])
-        code, out, err = self._run_git(["pull", "--ff-only"])
+        if os.path.isfile("requirements.txt"):
+            with open(
+                "requirements.txt",
+                "r",
+                encoding="utf-8",
+            ) as file:
+                req_before = file.read()
+
+        # 4. Обновляем репозиторий.
+        await utils.answer(
+            message,
+            self.strings["pulling"],
+        )
+
+        code, out, err = self._run_git(
+            ["pull", "--ff-only"]
+        )
+
         if code != 0:
-            await utils.answer(message, self.strings["pull_failed"].format(err=err or out))
+            await utils.answer(
+                message,
+                self.strings["pull_failed"].format(
+                    err=err or out
+                ),
+            )
             return
 
-        # 4. Проверяем, изменился ли requirements.txt
+        # 5. Проверяем requirements.txt.
         req_after = None
+
         if os.path.isfile("requirements.txt"):
-            with open("requirements.txt", "r", encoding="utf-8") as f:
-                req_after = f.read()
+            with open(
+                "requirements.txt",
+                "r",
+                encoding="utf-8",
+            ) as file:
+                req_after = file.read()
 
         if req_before != req_after and req_after:
-            await utils.answer(message, self.strings["req_changed"])
-            code, out, err = subprocess.run(
-                [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace"
-            ).returncode, "", ""
-            # упрощённо: проверяем код возврата
-            res = subprocess.run(
-                [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace"
+            await utils.answer(
+                message,
+                self.strings["req_changed"],
             )
-            if res.returncode != 0:
+
+            try:
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "pip",
+                        "install",
+                        "-r",
+                        "requirements.txt",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=300,
+                )
+
+            except Exception as error:
                 await utils.answer(
                     message,
-                    self.strings["req_failed"].format(err=(res.stderr or res.stdout or "")[-300:]),
+                    self.strings["req_failed"].format(
+                        err=str(error)[-300:]
+                    ),
                 )
                 return
-            await utils.answer(message, self.strings["req_installed"])
 
-        await utils.answer(message, self.strings["pulled"])
+            if result.returncode != 0:
+                await utils.answer(
+                    message,
+                    self.strings["req_failed"].format(
+                        err=(
+                            result.stderr
+                            or result.stdout
+                            or "Unknown error"
+                        )[-300:]
+                    ),
+                )
+                return
 
-        # 5. Перезапуск
+            await utils.answer(
+                message,
+                self.strings["req_installed"],
+            )
+
+        await utils.answer(
+            message,
+            self.strings["pulled"],
+        )
+
+        # 6. Перезапуск.
         if self.config["AutoRestart"]:
             await asyncio.sleep(1)
             await self._restart()

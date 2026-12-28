@@ -1,158 +1,151 @@
+
 # modules/_system/github_dlm.py
+
 import os
 import re
-import sys
 import ast
-import importlib.util
-import inspect
-import asyncio
-import subprocess
 import aiohttp
+
+from html import escape
+from pathlib import PurePosixPath
 from urllib.parse import urlparse
-from telethon import events
+
 from hikka_compat.loader import Module, command
+from core.permissions import can_run
 
-MODULES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "modules")
 
-# ⚠️ ЗАМЕНИ НА СВОЙ TELEGRAM ID (узнать: @userinfobot)
-OWNER_ID = 935954188
+MODULES_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+    "modules",
+)
 
-# Лимит размера файла (5 МБ)
 MAX_FILE_SIZE = 5 * 1024 * 1024
-
-PIP_ALIASES = {
-    "PIL": "Pillow", "cv2": "opencv-python", "yaml": "PyYAML",
-    "bs4": "beautifulsoup4", "hikkatl": "hikka-tl-new",
-    "dotenv": "python-dotenv", "dateutil": "python-dateutil",
-    "sklearn": "scikit-learn", "pyaudioop": "audioop-lts",
-    "pydub": "fitzyracing-pydub", "magic": "python-magic",
-    "jwt": "PyJWT", "OpenSSL": "pyOpenSSL",
-    "speech_recognition": "SpeechRecognition", "attr": "attrs",
-    "pkg_resources": "setuptools",
-}
-
-STDLIB = set(sys.builtin_module_names) | {
-    "os", "sys", "re", "json", "time", "datetime", "asyncio", "math",
-    "random", "io", "itertools", "functools", "collections", "typing",
-    "urllib", "http", "sqlite3", "logging", "threading", "subprocess",
-    "pathlib", "shutil", "tempfile", "uuid", "hashlib", "hmac", "base64",
-    "secrets", "string", "textwrap", "difflib", "enum", "abc", "copy",
-    "pickle", "csv", "configparser", "argparse", "warnings", "traceback",
-    "inspect", "importlib", "ast", "contextlib", "dataclasses", "unittest",
-    "socket", "ssl", "select", "signal", "struct", "binascii", "zlib",
-    "gzip", "zipfile", "tarfile", "multiprocessing", "concurrent",
-}
-
-SKIP_MODULES = {
-    "__future__", "hikka", "hikka_compat", "loader", "utils", "core",
-    "client", "modules",
-}
+DOWNLOAD_TIMEOUT = 30
 
 
 def convert_to_raw(url: str):
-    """Превращает ссылку GitHub в raw-ссылку (с проверкой домена)."""
-    url = url.strip()
+    """Преобразовать допустимую GitHub-ссылку в raw URL."""
     try:
-        parsed = urlparse(url)
-    except Exception:
+        parsed = urlparse(url.strip())
+    except (TypeError, ValueError):
         return None
 
-    # Если уже raw
-    if parsed.hostname == "raw.githubusercontent.com" and parsed.scheme == "https":
-        return url
+    if parsed.scheme != "https":
+        return None
 
-    # github.com -> raw.githubusercontent.com
-    if parsed.hostname == "github.com" and parsed.scheme == "https":
-        m = re.match(r'^/([^/]+)/([^/]+)/(blob|raw)/([^/]+)/(.+)$', parsed.path)
-        if m:
-            u, r, _, b, p = m.groups()
-            return f"https://raw.githubusercontent.com/{u}/{r}/{b}/{p}"
-    return None
+    if parsed.username or parsed.password or parsed.port:
+        return None
+
+    if parsed.query or parsed.fragment:
+        return None
+
+    if parsed.hostname == "raw.githubusercontent.com":
+        path = parsed.path.strip("/")
+        parts = path.split("/")
+
+        if len(parts) < 4 or not path.endswith(".py"):
+            return None
+
+        return f"https://raw.githubusercontent.com/{path}"
+
+    if parsed.hostname != "github.com":
+        return None
+
+    match = re.fullmatch(
+        r"/([^/]+)/([^/]+)/(?:blob|raw)/([^/]+)/(.+)",
+        parsed.path,
+    )
+
+    if not match:
+        return None
+
+    owner, repo, branch, filepath = match.groups()
+
+    if not filepath.endswith(".py"):
+        return None
+
+    return (
+        f"https://raw.githubusercontent.com/"
+        f"{owner}/{repo}/{branch}/{filepath}"
+    )
 
 
-def parse_requires_header(content: str):
-    m = re.search(r"^#\s*requires?:\s*(.+)$", content, re.MULTILINE)
-    if not m:
-        return []
-    return [d.strip() for d in re.split(r"[,\s]+", m.group(1)) if d.strip()]
-
-
-def extract_imports(content: str):
-    imports = set()
+def safe_filename(url: str):
+    """Получить безопасное имя Python-файла."""
     try:
-        tree = ast.parse(content)
-    except SyntaxError:
-        for m in re.finditer(
-            r'^\s*(?:from\s+([a-zA-Z_][\w.]*)|import\s+([a-zA-Z_][\w.]*))',
-            content, re.MULTILINE,
-        ):
-            imports.add((m.group(1) or m.group(2)).split(".")[0])
-        return imports
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                imports.add(alias.name.split(".")[0])
-        elif isinstance(node, ast.ImportFrom):
-            if node.module and node.level == 0:
-                imports.add(node.module.split(".")[0])
-    return imports
+        filename = PurePosixPath(urlparse(url).path).name
+    except (TypeError, ValueError):
+        return None
 
+    if not filename or not filename.endswith(".py"):
+        return None
 
-def is_module_available(name: str) -> bool:
-    if name in sys.modules:
-        return True
-    try:
-        return importlib.util.find_spec(name) is not None
-    except (ImportError, ValueError, ModuleNotFoundError):
-        return False
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+\.py", filename):
+        return None
 
+    if filename.startswith(".") or ".." in filename:
+        return None
 
-def resolve_pip_names(imports: set, header_deps: list):
-    candidates = set()
-    for dep in header_deps:
-        pkg = re.split(r'[<>=!~;\[]', dep, 1)[0].strip()
-        if pkg:
-            candidates.add(pkg)
-    for imp in imports:
-        if imp in STDLIB or imp in SKIP_MODULES:
-            continue
-        candidates.add(imp)
-    to_install = []
-    for cand in sorted(candidates):
-        if is_module_available(cand):
-            continue
-        pip_name = PIP_ALIASES.get(cand, cand)
-        if pip_name in to_install:
-            continue
-        to_install.append(pip_name)
-    return to_install
+    return filename
 
 
 def validate_python(content: str):
+    """Проверить синтаксис Python."""
     try:
         ast.parse(content)
-    except SyntaxError as e:
-        return False, f"Синтаксическая ошибка: `{e.msg}` (строка {e.lineno})"
+    except SyntaxError as exc:
+        return False, (
+            f"Синтаксическая ошибка: {exc.msg} "
+            f"(строка {exc.lineno})"
+        )
+
     return True, None
 
 
-async def install_one(pkg: str):
-    """Ставит пакет без --upgrade (чтобы не ломать совместимость)."""
-    def _run():
-        return subprocess.run(
-            [sys.executable, "-m", "pip", "install", pkg],
-            capture_output=True, text=True, encoding="utf-8", errors="replace"
-        )
-    loop = asyncio.get_running_loop()
-    result = await loop.run_in_executor(None, _run)
-    if result.returncode == 0:
-        return True, f"✅ `{pkg}` установлен"
-    err = (result.stderr or result.stdout or "").strip().splitlines()
-    short = err[-1] if err else "unknown error"
-    return False, f"❌ `{pkg}` — ошибка: {short}"
+async def download_python_file(url: str):
+    """Скачать Python-файл с ограничением размера."""
+    timeout = aiohttp.ClientTimeout(total=DOWNLOAD_TIMEOUT)
+
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.get(url) as response:
+            if response.status != 200:
+                raise RuntimeError(
+                    f"GitHub вернул HTTP {response.status}"
+                )
+
+            content_length = response.headers.get("Content-Length")
+
+            if content_length:
+                try:
+                    if int(content_length) > MAX_FILE_SIZE:
+                        raise RuntimeError(
+                            "Файл превышает лимит 5 МБ"
+                        )
+                except ValueError:
+                    pass
+
+            chunks = []
+            total_size = 0
+
+            async for chunk in response.content.iter_chunked(65536):
+                total_size += len(chunk)
+
+                if total_size > MAX_FILE_SIZE:
+                    raise RuntimeError(
+                        "Файл превышает лимит 5 МБ"
+                    )
+
+                chunks.append(chunk)
+
+    try:
+        return b"".join(chunks).decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise RuntimeError("Файл должен иметь кодировку UTF-8")
 
 
 class GithubDlm(Module):
+    """Загрузка и управление Hikka-модулями."""
+
     strings = {"name": "GitHub DLM"}
 
     def __init__(self, client, prefix="."):
@@ -160,162 +153,286 @@ class GithubDlm(Module):
         self.client = client
 
     def _is_owner(self, event):
-        return OWNER_ID == 0 or event.sender_id == OWNER_ID
+        return can_run(event.sender_id, owner_only=True)
 
     @command()
     async def dlm(self, event):
+        """[ссылка] [--force] — загрузить модуль с GitHub."""
         if not self._is_owner(event):
             return
+
         args = event.raw_text.split(maxsplit=1)
+
         if len(args) < 2:
-            await event.edit("❌ Использование: `.dlm <ссылка> [--force]`", parse_mode="html")
+            await event.edit(
+                "❌ Использование: "
+                "<code>.dlm ссылка [--force]</code>",
+                parse_mode="html",
+            )
             return
+
         url = args[1].strip()
         force = False
+
         if url.endswith("--force"):
             force = True
             url = url[:-7].strip()
 
         raw_url = convert_to_raw(url)
+
         if not raw_url:
-            await event.edit("❌ Неверная ссылка (только GitHub, HTTPS).", parse_mode="html")
+            await event.edit(
+                "❌ Неверная ссылка. "
+                "Разрешены только HTTPS-ссылки GitHub.",
+                parse_mode="html",
+            )
             return
-        filename = raw_url.split("/")[-1]
-        if not filename.endswith(".py"):
-            await event.edit("❌ Файл должен быть `.py`", parse_mode="html")
-            return
-        if "/" in filename or "\\" in filename or ".." in filename:
-            await event.edit("❌ Недопустимое имя файла.", parse_mode="html")
+
+        filename = safe_filename(raw_url)
+
+        if not filename:
+            await event.edit(
+                "❌ Недопустимое имя Python-файла.",
+                parse_mode="html",
+            )
             return
 
         os.makedirs(MODULES_DIR, exist_ok=True)
+
         save_path = os.path.join(MODULES_DIR, filename)
-        tmp_path = save_path + ".tmp"
+        tmp_path = os.path.join(
+            MODULES_DIR,
+            f"_nexus_tmp_{filename}",
+        )
 
-        if os.path.exists(save_path) and not force:
-            await event.edit(f"⚠️ `{filename}` уже есть. Добавь `--force` для перезагрузки.", parse_mode="html")
+        file_exists = os.path.exists(save_path)
+
+        if file_exists and not force:
+            await event.edit(
+                f"⚠️ <code>{escape(filename)}</code> уже существует. "
+                "Для обновления используй <code>--force</code>.",
+                parse_mode="html",
+            )
             return
 
-        msg = await event.edit(f"⬇️ Скачиваю `{filename}`...", parse_mode="html")
+        msg = await event.edit(
+            f"⬇️ Скачиваю <code>{escape(filename)}</code>...",
+            parse_mode="html",
+        )
+
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(raw_url, timeout=30) as resp:
-                    if resp.status != 200:
-                        await msg.edit(f"❌ HTTP {resp.status}", parse_mode="html")
-                        return
-                    # Проверка размера
-                    content_length = resp.headers.get("Content-Length")
-                    if content_length and int(content_length) > MAX_FILE_SIZE:
-                        await msg.edit(f"❌ Файл слишком большой (> {MAX_FILE_SIZE // 1024 // 1024} МБ)", parse_mode="html")
-                        return
-                    content = await resp.text()
-                    if len(content) > MAX_FILE_SIZE:
-                        await msg.edit(f"❌ Файл слишком большой (> {MAX_FILE_SIZE // 1024 // 1024} МБ)", parse_mode="html")
-                        return
-        except Exception as e:
-            await msg.edit(f"❌ Ошибка скачивания: `{e}`", parse_mode="html")
+            content = await download_python_file(raw_url)
+        except Exception as exc:
+            await msg.edit(
+                f"❌ Ошибка скачивания: "
+                f"<code>{escape(str(exc))}</code>",
+                parse_mode="html",
+            )
             return
 
-        # Валидация
-        ok, err = validate_python(content)
-        if not ok:
-            await msg.edit(f"❌ Файл не прошёл проверку:\n{err}", parse_mode="html")
+        valid, error = validate_python(content)
+
+        if not valid:
+            await msg.edit(
+                f"❌ Файл не прошёл проверку:\n"
+                f"<code>{escape(error)}</code>",
+                parse_mode="html",
+            )
             return
 
-        # Анализ зависимостей
-        header_deps = parse_requires_header(content)
-        imports = extract_imports(content)
-        to_install = resolve_pip_names(imports, header_deps)
-
-        if to_install:
-            await msg.edit("📦 Зависимости:\n" + f"`{', '.join(to_install)}`\n⬇️ Ставлю...", parse_mode="html")
-            log = []
-            for pkg in to_install:
-                ok, line = await install_one(pkg)
-                log.append(line)
-                await msg.edit("📦 Установка:\n" + "\n".join(log), parse_mode="html")
-                if not ok:
-                    await msg.edit("❌ Ошибка установки:\n" + "\n".join(log), parse_mode="html")
-                    return
-
-        # Сохраняем во временный файл
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            f.write(content)
-
-        # Пытаемся загрузить временный файл
         try:
-            from core.loader import ModuleLoader
-            loader_instance = getattr(self.client, "loader", None)
+            with open(tmp_path, "w", encoding="utf-8") as file:
+                file.write(content)
+
+            if file_exists:
+                os.replace(tmp_path, save_path)
+
+                await msg.edit(
+                    f"✅ Файл <code>{escape(filename)}</code> обновлён.\n"
+                    "Для применения изменений перезапусти NEXUS.",
+                    parse_mode="html",
+                )
+                return
+
+            loader_instance = getattr(
+                self.client,
+                "loader",
+                None,
+            )
+
             if loader_instance is None:
+                from core.loader import ModuleLoader
+
                 loader_instance = ModuleLoader(self.client)
-            
-            # Проверяем результат загрузки!
-            result = loader_instance.load_hikka_module(tmp_path, self.prefix)
-            
-            if result:
-                # Успех — заменяем основной файл
-                if os.path.exists(save_path):
-                    os.remove(save_path)
-                os.rename(tmp_path, save_path)
-                await msg.edit(f"✅ Модуль `{filename}` загружен и сохранён.", parse_mode="html")
-            else:
-                # Неудача — удаляем временный файл
+                self.client.loader = loader_instance
+
+            result = loader_instance.load_hikka_module(
+                tmp_path,
+                self.prefix,
+            )
+
+            if not result:
                 if os.path.exists(tmp_path):
                     os.remove(tmp_path)
-                await msg.edit(f"⚠️ Модуль `{filename}` скачан, но не загрузился.\nВременный файл удалён.", parse_mode="html")
-        except Exception as e:
+
+                await msg.edit(
+                    "❌ Не удалось загрузить модуль. "
+                    "Временный файл удалён.",
+                    parse_mode="html",
+                )
+                return
+
+            os.replace(tmp_path, save_path)
+
+            await msg.edit(
+                f"✅ Модуль <code>{escape(filename)}</code> "
+                "загружен и сохранён.",
+                parse_mode="html",
+            )
+
+        except Exception as exc:
             if os.path.exists(tmp_path):
-                os.remove(tmp_path)
-            await msg.edit(f"❌ Ошибка загрузки: `{e}`", parse_mode="html")
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+
+            await msg.edit(
+                f"❌ Ошибка загрузки: "
+                f"<code>{escape(str(exc))}</code>",
+                parse_mode="html",
+            )
 
     @command()
     async def unload(self, event):
+        """[имя] — выгрузить модуль."""
         if not self._is_owner(event):
             return
+
         args = event.raw_text.split(maxsplit=1)
+
         if len(args) < 2:
-            await event.edit("❌ Использование: `.unload <имя>`", parse_mode="html")
+            await event.edit(
+                "❌ Использование: <code>.unload имя</code>",
+                parse_mode="html",
+            )
             return
+
         name = args[1].strip().lower()
-        loader_instance = getattr(self.client, "loader", None)
+
+        loader_instance = getattr(
+            self.client,
+            "loader",
+            None,
+        )
+
         if loader_instance is None:
-            await event.edit("❌ loader не найден в client", parse_mode="html")
+            await event.edit(
+                "❌ Loader не найден.",
+                parse_mode="html",
+            )
             return
-        removed = 0
-        for mod in list(loader_instance.modules):
-            if getattr(mod, "name", "").lower() == name or mod.__class__.__name__.lower() == name:
-                for attr_name in dir(mod):
-                    attr = getattr(mod, attr_name)
-                    if callable(attr) and (
-                        hasattr(attr, "_is_command")
-                        or attr_name.endswith("cmd")
-                        or attr_name.startswith("cmd_")
-                        or hasattr(attr, "_is_watcher")
-                        or attr_name.startswith("watcher_")
-                    ):
-                        try:
-                            self.client.remove_event_handler(attr)
-                        except Exception:
-                            pass
+
+        matched = [
+            mod
+            for mod in loader_instance.modules
+            if (
+                str(getattr(mod, "name", "")).lower() == name
+                or mod.__class__.__name__.lower() == name
+            )
+        ]
+
+        if not matched:
+            await event.edit(
+                f"❌ Модуль <code>{escape(name)}</code> не найден.",
+                parse_mode="html",
+            )
+            return
+
+        errors = []
+        removed_count = 0
+
+        for mod in matched:
+            try:
+                unload_method = getattr(
+                    mod,
+                    "_unload_module",
+                    None,
+                )
+
+                if not callable(unload_method):
+                    errors.append(
+                        mod.__class__.__name__
+                    )
+                    continue
+
+                unload_method()
+
                 loader_instance.modules.remove(mod)
-                removed += 1
-        if removed:
-            await event.edit(f"✅ Выгружено модулей: {removed}", parse_mode="html")
-        else:
-            await event.edit(f"❌ Модуль `{name}` не найден.", parse_mode="html")
+                removed_count += 1
+
+            except Exception as exc:
+                errors.append(
+                    f"{mod.__class__.__name__}: {exc}"
+                )
+
+        if errors:
+            error_text = "\n".join(
+                escape(str(item)) for item in errors
+            )
+
+            await event.edit(
+                f"⚠️ Выгружено: {removed_count}\n"
+                f"Ошибки:\n<code>{error_text}</code>",
+                parse_mode="html",
+            )
+            return
+
+        await event.edit(
+            f"✅ Модуль <code>{escape(name)}</code> "
+            f"выгружен. Экземпляров: {removed_count}.",
+            parse_mode="html",
+        )
 
     @command()
     async def modules(self, event):
+        """Показать загруженные модули."""
         if not self._is_owner(event):
             return
-        loader_instance = getattr(self.client, "loader", None)
+
+        loader_instance = getattr(
+            self.client,
+            "loader",
+            None,
+        )
+
         if loader_instance is None:
-            await event.edit("❌ loader не найден в client", parse_mode="html")
+            await event.edit(
+                "❌ Loader не найден.",
+                parse_mode="html",
+            )
             return
+
         if not loader_instance.modules:
-            await event.edit("📭 Нет загруженных модулей.", parse_mode="html")
+            await event.edit(
+                "📭 Нет загруженных модулей.",
+                parse_mode="html",
+            )
             return
-        lines = ["📦 Загруженные модули:"]
+
+        lines = ["📦 <b>Загруженные модули:</b>"]
+
         for mod in loader_instance.modules:
-            lines.append(f"• <code>{getattr(mod, 'name', mod.__class__.__name__)}</code>")
-        await event.edit("\n".join(lines), parse_mode="html")
+            name = getattr(
+                mod,
+                "name",
+                mod.__class__.__name__,
+            )
+            lines.append(
+                f"• <code>{escape(str(name))}</code>"
+            )
+
+        await event.edit(
+            "\n".join(lines),
+            parse_mode="html",
+        )
