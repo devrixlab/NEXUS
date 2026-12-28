@@ -148,3 +148,224 @@ def test_restart_requests_main_process_restart():
 
     assert updater.client._nexus_restart_requested is True
     assert disconnected == [True]
+
+def test_update_rolls_back_when_pip_fails(
+    monkeypatch,
+    tmp_path,
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "requirements.txt").write_text(
+        "new-package==1.0\n",
+        encoding="utf-8",
+    )
+
+    updater = make_updater()
+    updater.config = {"AutoRestart": True}
+    updater.client = SimpleNamespace(
+    disconnect=lambda: None
+)
+
+    git_calls = []
+    git_responses = iter([
+        (0, "", ""),                 # status
+        (0, "", ""),                 # fetch
+        (0, "old-commit", ""),       # local hash
+        (0, "origin/main", ""),      # upstream
+        (0, "new-commit", ""),       # remote hash
+        (0, "", ""),                 # pull
+        (0, "", ""),                 # rollback
+    ])
+
+    def fake_git(args, timeout=60):
+        git_calls.append(args)
+
+        if args == ["pull", "--ff-only"]:
+            (tmp_path / "requirements.txt").write_text(
+            "new-package==2.0\n",
+            encoding="utf-8",
+        )
+
+        return next(git_responses)
+
+    monkeypatch.setattr(updater, "_run_git", fake_git)
+
+    pip_calls = []
+
+    def fake_run(*args, **kwargs):
+        pip_calls.append(args)
+        return SimpleNamespace(
+            returncode=1,
+            stdout="",
+            stderr="pip installation failed",
+        )
+
+    monkeypatch.setattr(
+        "modules._system.updater.subprocess.run",
+        fake_run,
+    )
+
+    answers = []
+
+    async def fake_answer(message, text, **kwargs):
+        answers.append(text)
+
+    monkeypatch.setattr(compat_utils, "answer", fake_answer)
+    monkeypatch.setattr(
+        compat_utils,
+        "get_args_raw",
+        lambda message: "",
+    )
+
+    asyncio.run(updater.update(SimpleNamespace()))
+
+    assert git_calls[-1] == [
+        "reset", "--hard", "old-commit"
+    ]
+    assert len(pip_calls) == 1
+    assert updater.strings["rollback_success"] in answers
+    assert updater.strings["pulled"] not in answers
+
+
+def test_update_successfully_installs_requirements(
+    monkeypatch,
+    tmp_path,
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "requirements.txt").write_text(
+        "new-package==1.0\n",
+        encoding="utf-8",
+    )
+
+    updater = make_updater()
+    updater.config = {"AutoRestart": True}
+
+    git_responses = iter([
+        (0, "", ""),
+        (0, "", ""),
+        (0, "old-commit", ""),
+        (0, "origin/main", ""),
+        (0, "new-commit", ""),
+        (0, "", ""),
+    ])
+
+    git_calls = []
+
+    def fake_git(args, timeout=60):
+        git_calls.append(args)
+
+        if args == ["pull", "--ff-only"]:
+            (tmp_path / "requirements.txt").write_text(
+            "new-package==2.0\n",
+            encoding="utf-8",
+        )
+
+        return next(git_responses)
+    monkeypatch.setattr(updater, "_run_git", fake_git)
+
+    def fake_run(*args, **kwargs):
+        return SimpleNamespace(
+            returncode=0,
+            stdout="Successfully installed",
+            stderr="",
+        )
+
+    monkeypatch.setattr(
+        "modules._system.updater.subprocess.run",
+        fake_run,
+    )
+
+    answers = []
+    restarts = []
+
+    async def fake_answer(message, text, **kwargs):
+        answers.append(text)
+
+    async def fake_sleep(seconds):
+        pass
+
+    async def fake_restart():
+        restarts.append(True)
+
+    monkeypatch.setattr(compat_utils, "answer", fake_answer)
+    monkeypatch.setattr(
+        compat_utils,
+        "get_args_raw",
+        lambda message: "",
+    )
+    monkeypatch.setattr(
+        "modules._system.updater.asyncio.sleep",
+        fake_sleep,
+    )
+    monkeypatch.setattr(updater, "_restart", fake_restart)
+
+    asyncio.run(updater.update(SimpleNamespace()))
+
+    assert updater.strings["req_installed"] in answers
+    assert updater.strings["pulled"] in answers
+    assert restarts == [True]
+    assert not any(
+        call[:2] == ["reset", "--hard"]
+        for call in git_calls
+    )
+
+
+def test_update_rolls_back_when_requirements_become_empty(
+    monkeypatch,
+    tmp_path,
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "requirements.txt").write_text(
+        "old-package==1.0\n",
+        encoding="utf-8",
+    )
+
+    updater = make_updater()
+    updater.config = {"AutoRestart": True}
+
+    git_responses = iter([
+        (0, "", ""),
+        (0, "", ""),
+        (0, "old-commit", ""),
+        (0, "origin/main", ""),
+        (0, "new-commit", ""),
+        (0, "", ""),
+        (0, "", ""),
+    ])
+
+    git_calls = []
+
+    def fake_git(args, timeout=60):
+        git_calls.append(args)
+
+        if args == ["pull", "--ff-only"]:
+            (tmp_path / "requirements.txt").write_text(
+                "",
+                encoding="utf-8",
+            )
+
+        return next(git_responses)
+
+    monkeypatch.setattr(updater, "_run_git", fake_git)
+
+    answers = []
+
+    async def fake_answer(message, text, **kwargs):
+        answers.append(text)
+
+    monkeypatch.setattr(compat_utils, "answer", fake_answer)
+    monkeypatch.setattr(
+        compat_utils,
+        "get_args_raw",
+        lambda message: "",
+    )
+
+    asyncio.run(updater.update(SimpleNamespace()))
+
+    assert git_calls[-1] == [
+        "reset", "--hard", "old-commit"
+    ]
+    assert updater.strings["rollback_success"] in answers
+    assert updater.strings["pulled"] not in answers
