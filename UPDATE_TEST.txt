@@ -1,1 +1,1 @@
-NEXUS update test: 2026-12-29
+NEXUS update test: version 2
