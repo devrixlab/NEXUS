@@ -19,22 +19,27 @@ def make_updater():
     return updater
 
 
-def test_is_git_repo_true(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / ".git").mkdir()
-
+def test_is_git_repo_true(monkeypatch):
     updater = make_updater()
+
+    def fake_git(args, timeout=60):
+        assert args == ["rev-parse", "--is-inside-work-tree"]
+        return 0, "true", ""
+
+    monkeypatch.setattr(updater, "_run_git", fake_git)
 
     assert updater._is_git_repo() is True
 
 
-def test_is_git_repo_false(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-
+def test_is_git_repo_false(monkeypatch):
     updater = make_updater()
 
-    assert updater._is_git_repo() is False
+    def fake_git(args, timeout=60):
+        return 128, "", "fatal: not a git repository"
 
+    monkeypatch.setattr(updater, "_run_git", fake_git)
+
+    assert updater._is_git_repo() is False
 
 def test_run_git_success(monkeypatch):
     updater = make_updater()
@@ -168,6 +173,7 @@ def test_update_rolls_back_when_pip_fails(
 
     git_calls = []
     git_responses = iter([
+        (0, "true", ""),  # проверка git-репозитория
         (0, "", ""),                 # status
         (0, "", ""),                 # fetch
         (0, "old-commit", ""),       # local hash
@@ -242,6 +248,7 @@ def test_update_successfully_installs_requirements(
     updater.config = {"AutoRestart": True}
 
     git_responses = iter([
+        (0, "true", ""),  # проверка git-репозитория
         (0, "", ""),
         (0, "", ""),
         (0, "old-commit", ""),
@@ -326,6 +333,7 @@ def test_update_rolls_back_when_requirements_become_empty(
     updater.config = {"AutoRestart": True}
 
     git_responses = iter([
+        (0, "true", ""),  # проверка git-репозитория
         (0, "", ""),
         (0, "", ""),
         (0, "old-commit", ""),
@@ -369,3 +377,81 @@ def test_update_rolls_back_when_requirements_become_empty(
     ]
     assert updater.strings["rollback_success"] in answers
     assert updater.strings["pulled"] not in answers
+
+
+def test_update_rolls_back_when_requirements_read_fails(
+    monkeypatch,
+    tmp_path,
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "requirements.txt").write_text(
+        "old-package==1.0\n",
+        encoding="utf-8",
+    )
+
+    updater = make_updater()
+    updater.config = {"AutoRestart": True}
+
+    git_responses = iter([
+        (0, "true", ""),  # проверка git-репозитория
+        (0, "", ""),
+        (0, "", ""),
+        (0, "old-commit", ""),
+        (0, "origin/main", ""),
+        (0, "new-commit", ""),
+        (0, "", ""),
+        (0, "", ""),
+    ])
+
+    git_calls = []
+
+    def fake_git(args, timeout=60):
+        git_calls.append(args)
+        return next(git_responses)
+
+    monkeypatch.setattr(updater, "_run_git", fake_git)
+
+    # Первое чтение успешно, второе после pull вызывает ошибку.
+    real_open = open
+    read_count = 0
+
+    def fake_open(file, *args, **kwargs):
+        nonlocal read_count
+
+        if file == "requirements.txt":
+            read_count += 1
+
+            if read_count == 2:
+                raise OSError("permission denied")
+
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", fake_open)
+
+    answers = []
+    restart_calls = []
+
+    async def fake_answer(message, text, **kwargs):
+        answers.append(text)
+
+    async def fake_restart(message):
+        restart_calls.append(message)
+
+    monkeypatch.setattr(compat_utils, "answer", fake_answer)
+    monkeypatch.setattr(
+        compat_utils,
+        "get_args_raw",
+        lambda message: "",
+    )
+    monkeypatch.setattr(updater, "_restart", fake_restart)
+
+    asyncio.run(updater.update(SimpleNamespace()))
+
+    assert read_count == 2
+    assert git_calls[-1] == [
+        "reset", "--hard", "old-commit"
+    ]
+    assert updater.strings["rollback_success"] in answers
+    assert updater.strings["pulled"] not in answers
+    assert restart_calls == []
