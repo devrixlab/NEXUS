@@ -195,6 +195,97 @@ class LoadMod(Module):
     def _is_owner(self, event):
         return is_owner(event.sender_id)
 
+    @command()
+    async def unloadmod(self, event):
+        """Выгрузить ранее загруженный Hikka-модуль."""
+
+        if not self._is_owner(event):
+            await event.edit(
+                "❌ <b>Нет доступа.</b> Только для владельца.",
+                parse_mode="html",
+            )
+            return
+
+        try:
+            arguments = shlex.split(event.raw_text or "")
+        except ValueError:
+            await event.edit(
+                "❌ Не удалось разобрать аргументы.",
+                parse_mode="html",
+            )
+            return
+
+        if len(arguments) != 2:
+            await event.edit(
+                "Использование: <code>/unloadmod имя_файла.py</code>",
+                parse_mode="html",
+            )
+            return
+
+        filename = arguments[1]
+
+        if (
+            not filename.lower().endswith(".py")
+            or filename in {".", ".."}
+            or "/" in filename
+            or "\\" in filename
+            or ".." in filename
+        ):
+            await event.edit(
+                "❌ Недопустимое имя файла.",
+                parse_mode="html",
+            )
+            return
+
+        loader_instance = getattr(
+            self.client,
+            "loader",
+            None,
+        )
+
+        if loader_instance is None:
+            await event.edit(
+                "❌ Загрузчик модулей не найден.",
+                parse_mode="html",
+            )
+            return
+
+        module_path = os.path.join(
+            MODULES_DIR,
+            filename,
+        )
+
+        try:
+            unloaded_count = loader_instance.unload_hikka_module(
+                module_path
+            )
+        except Exception as error:
+            await event.edit(
+                "❌ Ошибка выгрузки: "
+                f"<code>{html.escape(str(error))}</code>",
+                parse_mode="html",
+            )
+            return
+
+        if unloaded_count < 0:
+            await event.edit(
+                "❌ Не удалось корректно выгрузить модуль.",
+                parse_mode="html",
+            )
+        elif unloaded_count == 0:
+            await event.edit(
+                f"⚠️ Модуль <code>{html.escape(filename)}</code> "
+                "не найден среди загруженных.",
+                parse_mode="html",
+            )
+        else:
+            await event.edit(
+                f"✅ Модуль <code>{html.escape(filename)}</code> "
+                f"выгружен. Экземпляров: {unloaded_count}.",
+                parse_mode="html",
+            )
+
+
     async def _restore_old_module(
         self,
         loader_instance,
