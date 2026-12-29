@@ -9,7 +9,7 @@ import traceback
 
 import telethon
 from telethon import TelegramClient
-
+from importlib.machinery import SourceFileLoader
 from .base import Module
 
 
@@ -310,6 +310,10 @@ class ModuleLoader:
             spec = importlib.util.spec_from_file_location(
                 fake_package_name,
                 filepath,
+                loader=SourceFileLoader(
+                    fake_package_name,
+                    filepath,
+                ),
             )
 
             if spec is None or spec.loader is None:
