@@ -3,8 +3,8 @@ from core.base import Module, command
 from telethon import events, Button
 import json
 import os
+from core.permissions import is_owner
 
-OWNER_ID = 0  # ⚠️ ЗАМЕНИ НА СВОЙ ID (@userinfobot)
 CONFIG_FILE = "config_userbot.json"
 
 class ConfigModule(Module):
@@ -48,7 +48,7 @@ class ConfigModule(Module):
             print(f"[Config] Ошибка сохранения: {e}")
 
     def _is_owner(self, event):
-        return OWNER_ID == 0 or event.sender_id == OWNER_ID
+        return is_owner(event.sender_id)
 
     def _get_menu(self):
         """Формирует текст и кнопки меню."""
