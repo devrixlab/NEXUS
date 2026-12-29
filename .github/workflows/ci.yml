@@ -1,3 +1,4 @@
+
 name: NEXUS CI
 
 on:
@@ -41,7 +42,7 @@ jobs:
         run: |
           python -m compileall -q main.py core hikka_compat modules
 
-            - name: Run tests
+      - name: Run tests
         env:
           API_ID: "123456"
           API_HASH: "test_api_hash"
