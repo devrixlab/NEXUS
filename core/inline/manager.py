@@ -173,6 +173,71 @@ class InlineManager:
 
         return engine
 
+    async def send_inline_result(self, chat_id, query):
+        """
+        Запрашивает inline-результат персонального бота
+        и отправляет первый результат в указанный чат.
+        """
+
+        if chat_id is None:
+            raise ValueError("chat_id отсутствует")
+
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("Inline-запрос пуст")
+
+        if not self.is_running:
+            raise InlineManagerError(
+                "Персональный inline-бот не запущен"
+            )
+
+        username = self.username
+
+        if not isinstance(username, str) or not username.strip():
+            raise InlineManagerError(
+                "Username персонального бота отсутствует"
+            )
+
+        inline_query = getattr(
+            self.client,
+            "inline_query",
+            None,
+        )
+
+        if not callable(inline_query):
+            raise InlineManagerError(
+                "Telethon-клиент не поддерживает inline_query"
+            )
+
+        try:
+            results = await inline_query(
+                username,
+                query.strip(),
+                entity=chat_id,
+            )
+
+            if not results:
+                raise InlineManagerError(
+                    "Персональный бот не вернул inline-результаты"
+                )
+
+            first_result = results[0]
+            click = getattr(first_result, "click", None)
+
+            if not callable(click):
+                raise InlineManagerError(
+                    "Некорректный inline-результат Telegram"
+                )
+
+            return await click(entity=chat_id)
+
+        except InlineManagerError:
+            raise
+
+        except Exception as error:
+            raise InlineManagerError(
+                "Не удалось отправить inline-результат в чат"
+            ) from error
+
     def _clear_runtime_state(self, bot=None):
         """Сбрасывает состояние только для указанного клиента."""
 
@@ -214,9 +279,6 @@ class InlineManager:
             if self.is_running:
                 return self.bot_record
 
-            # Polling мог завершиться из-за 401, 403, 409
-            # или другой постоянной ошибки. Не оставляем старый
-            # клиент перед созданием нового.
             await self._stop_stale_bot()
 
             record = await self.factory.create_or_get(
@@ -264,7 +326,6 @@ class InlineManager:
                 self._clear_runtime_state()
                 return
 
-            # Состояние сбрасывается только после успешной остановки.
             await bot.stop()
 
             self._clear_runtime_state(bot)
