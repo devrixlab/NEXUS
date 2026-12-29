@@ -186,7 +186,7 @@ def test_update_rolls_back_when_pip_fails(
     def fake_git(args, timeout=60):
         git_calls.append(args)
 
-        if args == ["pull", "--ff-only"]:
+        if args == ["merge", "--ff-only", "@{u}"]:
             (tmp_path / "requirements.txt").write_text(
             "new-package==2.0\n",
             encoding="utf-8",
@@ -262,7 +262,7 @@ def test_update_successfully_installs_requirements(
     def fake_git(args, timeout=60):
         git_calls.append(args)
 
-        if args == ["pull", "--ff-only"]:
+        if args == ["merge", "--ff-only", "@{u}"]:
             (tmp_path / "requirements.txt").write_text(
             "new-package==2.0\n",
             encoding="utf-8",
@@ -348,7 +348,7 @@ def test_update_rolls_back_when_requirements_become_empty(
     def fake_git(args, timeout=60):
         git_calls.append(args)
 
-        if args == ["pull", "--ff-only"]:
+        if args == ["merge", "--ff-only", "@{u}"]:
             (tmp_path / "requirements.txt").write_text(
                 "",
                 encoding="utf-8",

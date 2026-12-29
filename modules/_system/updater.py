@@ -200,9 +200,9 @@ class UpdaterMod(loader.Module):
 
         await utils.answer(message, self.strings["pulling"])
 
-        # Обновляем только fast-forward.
+        # Применяем уже полученные изменения без обращения к сети.
         code, out, err = self._run_git(
-            ["pull", "--ff-only"]
+            ["merge", "--ff-only", "@{u}"]
         )
 
         if code != 0:
