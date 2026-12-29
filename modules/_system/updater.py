@@ -8,37 +8,37 @@ from .. import loader, utils
 
 
 class UpdaterMod(loader.Module):
-    """РћР±РЅРѕРІР»РµРЅРёРµ СЋР·РµСЂР±РѕС‚Р° РёР· git-СЂРµРїРѕР·РёС‚РѕСЂРёСЏ Рё РїРµСЂРµР·Р°РїСѓСЃРє."""
+    """Обновление юзербота из git-репозитория и перезапуск."""
 
     strings = {
         "name": "HikkaUpdater",
-        "source": "рџ“¦ <b>Р РµРїРѕР·РёС‚РѕСЂРёР№:</b> <code>{url}</code>",
-        "checking": "рџ”Ћ РџСЂРѕРІРµСЂСЏСЋ РѕР±РЅРѕРІР»РµРЅРёСЏвЂ¦",
-        "no_git": "вќЊ Р­С‚Рѕ РЅРµ git-СЂРµРїРѕР·РёС‚РѕСЂРёР№ (РЅРµС‚ .git). РћР±РЅРѕРІР»РµРЅРёРµ РЅРµРІРѕР·РјРѕР¶РЅРѕ.",
-        "up_to_date": "вњ… РћР±РЅРѕРІР»РµРЅРёР№ РЅРµС‚. Р’С‹ РЅР° РїРѕСЃР»РµРґРЅРµРј РєРѕРјРјРёС‚Рµ.",
+        "source": "📦 <b>Репозиторий:</b> <code>{url}</code>",
+        "checking": "🔎 Проверяю обновления…",
+        "no_git": "❌ Это не git-репозиторий (нет .git). Обновление невозможно.",
+        "up_to_date": "✅ Обновлений нет. Вы на последнем коммите.",
         "dirty": (
-            "вљ пёЏ Р Р°Р±РѕС‡Р°СЏ РґРёСЂРµРєС‚РѕСЂРёСЏ СЃРѕРґРµСЂР¶РёС‚ Р»РѕРєР°Р»СЊРЅС‹Рµ РёР·РјРµРЅРµРЅРёСЏ. "
-            "РЎРЅР°С‡Р°Р»Р° СЃРѕС…СЂР°РЅРёС‚Рµ РёР»Рё РѕС‚РјРµРЅРёС‚Рµ РёС…."
+            "⚠️ Рабочая директория содержит локальные изменения. "
+            "Сначала сохраните или отмените их."
         ),
-        "pulling": "в¬‡пёЏ РћР±РЅРѕРІР»СЏСЋ РёР· СЂРµРїРѕР·РёС‚РѕСЂРёСЏвЂ¦",
-        "pulled": "вњ… РћР±РЅРѕРІР»РµРЅРѕ. РџРµСЂРµР·Р°РїСѓСЃРєР°СЋвЂ¦",
-        "pull_failed": "вќЊ РћС€РёР±РєР° Git: <code>{err}</code>",
-        "req_changed": "рџ“¦ requirements.txt РёР·РјРµРЅРёР»СЃСЏ, СѓСЃС‚Р°РЅР°РІР»РёРІР°СЋ Р·Р°РІРёСЃРёРјРѕСЃС‚РёвЂ¦",
-        "req_installed": "вњ… Р—Р°РІРёСЃРёРјРѕСЃС‚Рё СѓСЃС‚Р°РЅРѕРІР»РµРЅС‹.",
+        "pulling": "⬇️ Обновляю из репозитория…",
+        "pulled": "✅ Обновлено. Перезапускаю…",
+        "pull_failed": "❌ Ошибка Git: <code>{err}</code>",
+        "req_changed": "📦 requirements.txt изменился, устанавливаю зависимости…",
+        "req_installed": "✅ Зависимости установлены.",
         "req_failed": (
-            "вќЊ РћС€РёР±РєР° СѓСЃС‚Р°РЅРѕРІРєРё Р·Р°РІРёСЃРёРјРѕСЃС‚РµР№: <code>{err}</code>\n"
-            "РџРѕРїС‹С‚РєР° РІРµСЂРЅСѓС‚СЊ РїСЂРµРґС‹РґСѓС‰СѓСЋ РІРµСЂСЃРёСЋ РєРѕРґР°вЂ¦"
+            "❌ Ошибка установки зависимостей: <code>{err}</code>\n"
+            "Попытка вернуть предыдущую версию кода…"
         ),
         "rollback_success": (
-            "в†©пёЏ РљРѕРґ РІРѕР·РІСЂР°С‰С‘РЅ Рє РїСЂРµРґС‹РґСѓС‰РµРјСѓ РєРѕРјРјРёС‚Сѓ. "
-            "РџРµСЂРµР·Р°РїСѓСЃРє РѕС‚РјРµРЅС‘РЅ."
+            "↩️ Код возвращён к предыдущему коммиту. "
+            "Перезапуск отменён."
         ),
         "rollback_failed": (
-            "вќЊ РќРµ СѓРґР°Р»РѕСЃСЊ РІРµСЂРЅСѓС‚СЊ РїСЂРµРґС‹РґСѓС‰РёР№ РєРѕРјРјРёС‚: <code>{err}</code>\n"
-            "РўСЂРµР±СѓРµС‚СЃСЏ СЂСѓС‡РЅР°СЏ РїСЂРѕРІРµСЂРєР°."
+            "❌ Не удалось вернуть предыдущий коммит: <code>{err}</code>\n"
+            "Требуется ручная проверка."
         ),
-        "restarting": "рџ”„ РџРµСЂРµР·Р°РїСѓСЃРєвЂ¦",
-        "no_upstream": "вќЊ РќРµ РЅР°СЃС‚СЂРѕРµРЅР° upstream-РІРµС‚РєР° Git.",
+        "restarting": "🔄 Перезапуск…",
+        "no_upstream": "❌ Не настроена upstream-ветка Git.",
     }
 
     def __init__(self, client, prefix="/"):
@@ -48,12 +48,12 @@ class UpdaterMod(loader.Module):
             loader.ConfigValue(
                 "GitOriginUrl",
                 "https://github.com/your/repo",
-                "URL git-СЂРµРїРѕР·РёС‚РѕСЂРёСЏ СЋР·РµСЂР±РѕС‚Р°",
+                "URL git-репозитория юзербота",
             ),
             loader.ConfigValue(
                 "AutoRestart",
                 True,
-                "РџРµСЂРµР·Р°РїСѓСЃРєР°С‚СЊ РїРѕСЃР»Рµ РѕР±РЅРѕРІР»РµРЅРёСЏ",
+                "Перезапускать после обновления",
             ),
         )
 
@@ -83,7 +83,7 @@ class UpdaterMod(loader.Module):
         code, stdout, _ = self._run_git(
             ["rev-parse", "--is-inside-work-tree"]
         )
-        return code == 0 and stdout.strip() == "true"
+        return code == 0 and stdout.strip() == "true" 
     def _escape(self, value):
         return utils.escape_html(str(value or ""))[-300:]
 
@@ -98,7 +98,7 @@ class UpdaterMod(loader.Module):
     # Restart
 
     async def _restart(self):
-        """РџРµСЂРµР·Р°РїСѓСЃРє NEXUS С‡РµСЂРµР· РѕСЃРЅРѕРІРЅРѕР№ РјРµС…Р°РЅРёР·Рј РїСЂРёР»РѕР¶РµРЅРёСЏ."""
+        """Перезапуск NEXUS через основной механизм приложения."""
 
         self.client._nexus_restart_requested = True
         self.client.disconnect()
@@ -107,7 +107,7 @@ class UpdaterMod(loader.Module):
 
     @loader.command()
     async def source(self, message):
-        """РџРѕРєР°Р·Р°С‚СЊ URL СЂРµРїРѕР·РёС‚РѕСЂРёСЏ СЋР·РµСЂР±РѕС‚Р°."""
+        """Показать URL репозитория юзербота."""
 
         await utils.answer(
             message,
@@ -118,7 +118,7 @@ class UpdaterMod(loader.Module):
 
     @loader.command()
     async def update(self, message):
-        """РћР±РЅРѕРІРёС‚СЊ СЋР·РµСЂР±РѕС‚ РёР· git-СЂРµРїРѕР·РёС‚РѕСЂРёСЏ."""
+        """Обновить юзербот из git-репозитория."""
 
         args = utils.get_args_raw(message).strip().split()
         force = "-f" in args
@@ -129,7 +129,7 @@ class UpdaterMod(loader.Module):
 
         await utils.answer(message, self.strings["checking"])
 
-        # РќРµ РїРµСЂРµР·Р°РїРёСЃС‹РІР°РµРј Р»РѕРєР°Р»СЊРЅС‹Рµ РёР·РјРµРЅРµРЅРёСЏ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ.
+        # Не перезаписываем локальные изменения пользователя.
         code, status, error = self._run_git(
             ["status", "--porcelain"]
         )
@@ -144,14 +144,14 @@ class UpdaterMod(loader.Module):
             await utils.answer(message, self.strings["dirty"])
             return
 
-        # РџРѕР»СѓС‡Р°РµРј РёР·РјРµРЅРµРЅРёСЏ.
+        # Получаем изменения.
         code, out, err = self._run_git(["fetch", "--all"])
 
         if code != 0:
             await self._send_git_error(message, err or out)
             return
 
-        # РћРїСЂРµРґРµР»СЏРµРј С‚РµРєСѓС‰СѓСЋ Рё СѓРґР°Р»С‘РЅРЅСѓСЋ РІРµСЂСЃРёРё.
+        # Определяем текущую и удалённую версии.
         code, local_hash, error = self._run_git(
             ["rev-parse", "HEAD"]
         )
@@ -183,7 +183,7 @@ class UpdaterMod(loader.Module):
                 )
                 return
 
-        # РЎРѕС…СЂР°РЅСЏРµРј СЃС‚Р°СЂС‹Рµ Р·Р°РІРёСЃРёРјРѕСЃС‚Рё.
+        # Сохраняем старые зависимости.
         requirements_before = None
 
         if os.path.isfile("requirements.txt"):
@@ -200,7 +200,7 @@ class UpdaterMod(loader.Module):
 
         await utils.answer(message, self.strings["pulling"])
 
-        # РћР±РЅРѕРІР»СЏРµРј С‚РѕР»СЊРєРѕ fast-forward.
+        # Обновляем только fast-forward.
         code, out, err = self._run_git(
             ["pull", "--ff-only"]
         )
@@ -209,7 +209,7 @@ class UpdaterMod(loader.Module):
             await self._send_git_error(message, err or out)
             return
 
-         # РџСЂРѕРІРµСЂСЏРµРј РёР·РјРµРЅРµРЅРёСЏ Р·Р°РІРёСЃРёРјРѕСЃС‚РµР№.
+         # Проверяем изменения зависимостей.
         requirements_after = None
 
         if os.path.isfile("requirements.txt"):
@@ -224,7 +224,7 @@ class UpdaterMod(loader.Module):
             except OSError as error:
                 await self._send_git_error(message, error)
 
-                # Р’РѕР·РІСЂР°С‰Р°РµРј РєРѕРґ Рє РїСЂРµРґС‹РґСѓС‰РµРјСѓ commit.
+                # Возвращаем код к предыдущему commit.
                 code, out, err = self._run_git(
                     ["reset", "--hard", local_hash]
                 )
@@ -245,12 +245,12 @@ class UpdaterMod(loader.Module):
                 return
 
         if requirements_before != requirements_after:
-            # РЈРґР°Р»С‘РЅРЅС‹Р№ РёР»Рё РїСѓСЃС‚РѕР№ requirements.txt вЂ” РѕС‚РєР°С‚С‹РІР°РµРј РєРѕРґ.
+            # Удалённый или пустой requirements.txt — откатываем код.
             if not requirements_after or not requirements_after.strip():
                 await utils.answer(
                     message,
-                    "вљ пёЏ requirements.txt СѓРґР°Р»С‘РЅ РёР»Рё РїСѓСЃС‚. "
-                    "Р’РѕР·РІСЂР°С‰Р°СЋ РїСЂРµРґС‹РґСѓС‰СѓСЋ РІРµСЂСЃРёСЋ РєРѕРґР°.",
+                    "⚠️ requirements.txt удалён или пуст. "
+                    "Возвращаю предыдущую версию кода.",
                 )
 
                 code, out, err = self._run_git(
@@ -310,7 +310,7 @@ class UpdaterMod(loader.Module):
                     ),
                 )
 
-                # Р’РѕР·РІСЂР°С‰Р°РµРј РєРѕРґ Рє РїСЂРµРґС‹РґСѓС‰РµРјСѓ commit.
+                # Возвращаем код к предыдущему commit.
                 code, out, err = self._run_git(
                     ["reset", "--hard", local_hash]
                 )
