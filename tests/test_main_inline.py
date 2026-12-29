@@ -1,3 +1,8 @@
+import os
+
+os.environ.setdefault("API_ID", "123456")
+os.environ.setdefault("API_HASH", "test_api_hash")
+os.environ.setdefault("OWNER_ID", "123456789")
 
 import asyncio
 from types import SimpleNamespace

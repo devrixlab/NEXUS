@@ -1,3 +1,4 @@
+
 import os
 import sys
 import re
@@ -10,11 +11,21 @@ import traceback
 import telethon
 from telethon import TelegramClient
 from importlib.machinery import SourceFileLoader
+
 from .base import Module
 
 
-PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROJECT_DIR = os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))
+)
 MODULES_DIR = os.path.join(PROJECT_DIR, "modules")
+
+SYSTEM_CATEGORY = "system"
+DOWNLOADED_CATEGORY = "downloaded"
+VALID_CATEGORIES = {
+    SYSTEM_CATEGORY,
+    DOWNLOADED_CATEGORY,
+}
 
 
 class ModuleLoader:
@@ -28,15 +39,32 @@ class ModuleLoader:
             os.path.realpath(os.path.abspath(filepath))
         )
 
-    def unload_hikka_module(self, filepath):
-        """
-        Выгрузить все экземпляры Hikka-модуля,
-        зарегистрированные из указанного файла.
+    @staticmethod
+    def _is_hikka_file(filepath):
+        try:
+            with open(
+                filepath,
+                "r",
+                encoding="utf-8",
+            ) as file:
+                head = file.read(4000)
+        except OSError:
+            return False
 
-        Возвращает:
-            количество выгруженных экземпляров;
-            -1, если произошла ошибка очистки.
-        """
+        patterns = (
+            r"^\s*from\s+\.\.\s+import\s+loader",
+            r"^\s*import\s+hikka_compat",
+            r"^\s*from\s+hikka_compat",
+            r"^\s*from\s+hikka\b",
+        )
+
+        return any(
+            re.search(pattern, head, re.MULTILINE)
+            for pattern in patterns
+        )
+
+    def unload_hikka_module(self, filepath):
+        """Выгрузить экземпляры модулей из указанного файла."""
         target_path = self._normalize_path(filepath)
 
         matches = [
@@ -53,7 +81,11 @@ class ModuleLoader:
 
         for instance in reversed(matches):
             try:
-                unload = getattr(instance, "_unload_module", None)
+                unload = getattr(
+                    instance,
+                    "_unload_module",
+                    None,
+                )
 
                 if callable(unload):
                     unload()
@@ -77,15 +109,126 @@ class ModuleLoader:
 
         return -1 if failed else unloaded
 
-    def load_all(self, prefix: str = "."):
-        """Загрузить обычные и системные модули."""
+    def _load_native_module(
+        self,
+        filepath,
+        prefix,
+        category,
+    ):
+        filename = os.path.basename(filepath)
+        module_name = os.path.splitext(filename)[0]
 
-        modules_dir = os.path.abspath(
-            os.path.join(os.getcwd(), "modules")
+        if category == SYSTEM_CATEGORY:
+            import_name = f"modules._system.{module_name}"
+        else:
+            print(
+                f"[Loader] ⚠️ Нативные скачанные модули "
+                f"пока не поддерживаются: {filename}"
+            )
+            return
+
+        print(
+            f"[Loader] Пытаюсь загрузить: {import_name}"
         )
 
-        if not os.path.isdir(modules_dir):
-            modules_dir = MODULES_DIR
+        try:
+            module = importlib.import_module(import_name)
+        except Exception as error:
+            print(
+                f"[Loader] ❌ Ошибка импорта "
+                f"{import_name}: {error}"
+            )
+            traceback.print_exc()
+            return
+
+        found = False
+
+        for name, obj in inspect.getmembers(
+            module,
+            inspect.isclass,
+        ):
+            if obj is Module or not issubclass(obj, Module):
+                continue
+
+            if obj.__module__ != module.__name__:
+                continue
+
+            found = True
+
+            try:
+                instance = obj(
+                    self.client,
+                    prefix=prefix,
+                )
+
+                instance._nexus_category = category
+                instance._nexus_source_path = os.path.abspath(
+                    filepath
+                )
+
+                self.modules.append(instance)
+
+                print(
+                    f"[Loader] ✅ Загружен модуль: "
+                    f"{instance.name} "
+                    f"(категория: {category})"
+                )
+
+            except Exception as error:
+                print(
+                    f"[Loader] ❌ Ошибка создания "
+                    f"{name}: {error}"
+                )
+                traceback.print_exc()
+
+        if not found:
+            print(
+                f"[Loader] ⚠️ В {import_name} "
+                f"не найден класс Module"
+            )
+
+    def _load_directory(
+        self,
+        directory,
+        prefix,
+        category,
+    ):
+        if not os.path.isdir(directory):
+            return
+
+        for filename in sorted(os.listdir(directory)):
+            if (
+                not filename.endswith(".py")
+                or filename.startswith("__")
+            ):
+                continue
+
+            filepath = os.path.join(
+                directory,
+                filename,
+            )
+
+            if not os.path.isfile(filepath):
+                continue
+
+            if self._is_hikka_file(filepath):
+                self.load_hikka_module(
+                    filepath,
+                    prefix,
+                    category=category,
+                )
+                continue
+
+            self._load_native_module(
+                filepath,
+                prefix,
+                category,
+            )
+
+    def load_all(self, prefix: str = "."):
+        """Загрузить системные и скачанные модули из отдельных папок."""
+
+        modules_dir = MODULES_DIR
 
         if not os.path.isdir(modules_dir):
             print(
@@ -94,136 +237,45 @@ class ModuleLoader:
             )
             return
 
-        # Обычные модули.
-        for filename in sorted(os.listdir(modules_dir)):
-            if not filename.endswith(".py") or filename.startswith("__"):
-                continue
-
-            filepath = os.path.join(modules_dir, filename)
-
-            try:
-                with open(filepath, "r", encoding="utf-8") as file:
-                    head = file.read(4000)
-            except OSError as error:
-                print(
-                    f"[Loader] ❌ Не удалось прочитать "
-                    f"{filename}: {error}"
-                )
-                continue
-
-            is_hikka = bool(
-                re.search(
-                    r"^\s*from\s+\.\.\s+import\s+loader",
-                    head,
-                    re.MULTILINE,
-                )
-                or re.search(
-                    r"^\s*import\s+hikka_compat",
-                    head,
-                    re.MULTILINE,
-                )
-                or re.search(
-                    r"^\s*from\s+hikka_compat",
-                    head,
-                    re.MULTILINE,
-                )
-                or re.search(
-                    r"^\s*from\s+hikka\b",
-                    head,
-                    re.MULTILINE,
-                )
-            )
-
-            if is_hikka:
-                self.load_hikka_module(filepath, prefix)
-                continue
-
-            module_name = f"modules.{filename[:-3]}"
-
-            print(
-                f"[Loader] Пытаюсь загрузить: {module_name}"
-            )
-
-            try:
-                module = importlib.import_module(module_name)
-            except Exception as error:
-                print(
-                    f"[Loader] ❌ Ошибка импорта "
-                    f"{module_name}: {error}"
-                )
-                traceback.print_exc()
-                continue
-
-            found = False
-
-            for name, obj in inspect.getmembers(
-                module,
-                inspect.isclass,
-            ):
-                if obj is Module or not issubclass(obj, Module):
-                    continue
-
-                if obj.__module__ != module.__name__:
-                    continue
-
-                found = True
-
-                try:
-                    instance = obj(
-                        self.client,
-                        prefix=prefix,
-                    )
-
-                    self.modules.append(instance)
-
-                    print(
-                        f"[Loader] ✅ Загружен модуль: "
-                        f"{instance.name} "
-                        f"(префикс: {prefix})"
-                    )
-
-                except Exception as error:
-                    print(
-                        f"[Loader] ❌ Ошибка создания "
-                        f"{name}: {error}"
-                    )
-                    traceback.print_exc()
-
-            if not found:
-                print(
-                    f"[Loader] ⚠️ В {module_name} "
-                    f"не найден класс Module"
-                )
-
-        # Системные Hikka-модули.
         system_dir = os.path.join(
             modules_dir,
             "_system",
         )
+        downloaded_dir = os.path.join(
+            modules_dir,
+            "_downloaded",
+        )
 
-        if os.path.isdir(system_dir):
-            for filename in sorted(os.listdir(system_dir)):
-                if (
-                    not filename.endswith(".py")
-                    or filename.startswith("__")
-                ):
-                    continue
+        if not os.path.isdir(system_dir):
+            print(
+                f"[Loader] ⚠️ Папка системных модулей "
+                f"не найдена: {system_dir}"
+            )
 
-                filepath = os.path.join(
-                    system_dir,
-                    filename,
-                )
+        if not os.path.isdir(downloaded_dir):
+            print(
+                f"[Loader] ⚠️ Папка скачанных модулей "
+                f"не найдена: {downloaded_dir}"
+            )
 
-                self.load_hikka_module(
-                    filepath,
-                    prefix,
-                )
+        self._load_directory(
+            system_dir,
+            prefix,
+            SYSTEM_CATEGORY,
+        )
+
+        self._load_directory(
+            downloaded_dir,
+            prefix,
+            DOWNLOADED_CATEGORY,
+        )
 
     def load_hikka_module(
         self,
         filepath,
         prefix=".",
         module_file=None,
+        category=SYSTEM_CATEGORY,
     ):
         """
         Загрузить Hikka-совместимый модуль.
@@ -231,6 +283,11 @@ class ModuleLoader:
         module_file позволяет указать конечный путь,
         если исходный filepath является временным файлом.
         """
+        if category not in VALID_CATEGORIES:
+            raise ValueError(
+                f"Неизвестная категория модуля: {category}"
+            )
+
         filepath = os.path.abspath(filepath)
 
         if not os.path.isfile(filepath):
@@ -268,7 +325,6 @@ class ModuleLoader:
         previous_fake_modules = {}
 
         try:
-            # Сохраняем существующие алиасы.
             for alias, value in aliases.items():
                 previous_aliases[alias] = sys.modules.get(
                     alias,
@@ -276,7 +332,6 @@ class ModuleLoader:
                 )
                 sys.modules[alias] = value
 
-            # Сохраняем предыдущие записи временного пакета.
             for key, value in list(sys.modules.items()):
                 if (
                     key == fake_module_prefix
@@ -287,7 +342,6 @@ class ModuleLoader:
             import hikka_compat.loader as hikka_loader
             import hikka_compat.utils as hikka_utils
 
-            # Подготавливаем совместимый пакет.
             fake_package = types.ModuleType(
                 fake_package_name
             )
@@ -325,7 +379,6 @@ class ModuleLoader:
 
             module = importlib.util.module_from_spec(spec)
 
-            # Указываем конечный путь до исполнения кода.
             if module_file is not None:
                 module.__file__ = source_path
                 module.__spec__.origin = source_path
@@ -350,7 +403,6 @@ class ModuleLoader:
                 if not issubclass(obj, hikka_loader.Module):
                     continue
 
-                # Не загружаем классы из импортированных модулей.
                 if obj.__module__ != module.__name__:
                     continue
 
@@ -390,15 +442,16 @@ class ModuleLoader:
                         if hasattr(instance, "_setup_module"):
                             instance._setup_module()
 
-                    # Запоминаем исходный файл экземпляра.
                     instance._nexus_source_path = source_path
+                    instance._nexus_category = category
 
                     self.modules.append(instance)
                     loaded_count += 1
 
                     print(
                         f"[Loader] ✅ Загружен Hikka-модуль: "
-                        f"{getattr(instance, 'name', name)}"
+                        f"{getattr(instance, 'name', name)} "
+                        f"(категория: {category})"
                     )
 
                 except Exception as error:
@@ -425,7 +478,6 @@ class ModuleLoader:
             return False
 
         finally:
-            # Удаляем временные записи этого модуля.
             for key in list(sys.modules.keys()):
                 if (
                     key == fake_module_prefix
@@ -433,10 +485,8 @@ class ModuleLoader:
                 ):
                     del sys.modules[key]
 
-            # Восстанавливаем прежние записи.
             sys.modules.update(previous_fake_modules)
 
-            # Восстанавливаем прежние hikkatl-алиасы.
             for alias, previous in previous_aliases.items():
                 if previous is missing:
                     sys.modules.pop(alias, None)

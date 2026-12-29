@@ -1,6 +1,4 @@
 
-# modules/_system/github_dlm.py
-
 import os
 import re
 import ast
@@ -14,9 +12,16 @@ from hikka_compat.loader import Module, command
 from core.permissions import can_run
 
 
+PROJECT_DIR = os.path.dirname(
+    os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))
+    )
+)
+
 MODULES_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+    PROJECT_DIR,
     "modules",
+    "_downloaded",
 )
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -27,19 +32,23 @@ def convert_to_raw(url: str):
     """Преобразовать допустимую GitHub-ссылку в raw URL."""
     try:
         parsed = urlparse(url.strip())
-    except (TypeError, ValueError):
+
+        if (
+            parsed.scheme != "https"
+            or parsed.username
+            or parsed.password
+            or parsed.port is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            return None
+
+        hostname = parsed.hostname
+
+    except (AttributeError, TypeError, ValueError):
         return None
 
-    if parsed.scheme != "https":
-        return None
-
-    if parsed.username or parsed.password or parsed.port:
-        return None
-
-    if parsed.query or parsed.fragment:
-        return None
-
-    if parsed.hostname == "raw.githubusercontent.com":
+    if hostname == "raw.githubusercontent.com":
         path = parsed.path.strip("/")
         parts = path.split("/")
 
@@ -48,7 +57,7 @@ def convert_to_raw(url: str):
 
         return f"https://raw.githubusercontent.com/{path}"
 
-    if parsed.hostname != "github.com":
+    if hostname != "github.com":
         return None
 
     match = re.fullmatch(
@@ -65,7 +74,7 @@ def convert_to_raw(url: str):
         return None
 
     return (
-        f"https://raw.githubusercontent.com/"
+        "https://raw.githubusercontent.com/"
         f"{owner}/{repo}/{branch}/{filepath}"
     )
 
@@ -73,8 +82,15 @@ def convert_to_raw(url: str):
 def safe_filename(url: str):
     """Получить безопасное имя Python-файла."""
     try:
-        filename = PurePosixPath(urlparse(url).path).name
-    except (TypeError, ValueError):
+        parsed = urlparse(url)
+        raw_parts = parsed.path.split("/")
+
+        if ".." in raw_parts or "." in raw_parts:
+            return None
+
+        filename = PurePosixPath(parsed.path).name
+
+    except (AttributeError, TypeError, ValueError):
         return None
 
     if not filename or not filename.endswith(".py"):
@@ -104,16 +120,25 @@ def validate_python(content: str):
 
 async def download_python_file(url: str):
     """Скачать Python-файл с ограничением размера."""
-    timeout = aiohttp.ClientTimeout(total=DOWNLOAD_TIMEOUT)
+    timeout = aiohttp.ClientTimeout(
+        total=DOWNLOAD_TIMEOUT
+    )
 
-    async with aiohttp.ClientSession(timeout=timeout) as session:
-        async with session.get(url) as response:
+    async with aiohttp.ClientSession(
+        timeout=timeout
+    ) as session:
+        async with session.get(
+            url,
+            allow_redirects=False,
+        ) as response:
             if response.status != 200:
                 raise RuntimeError(
                     f"GitHub вернул HTTP {response.status}"
                 )
 
-            content_length = response.headers.get("Content-Length")
+            content_length = response.headers.get(
+                "Content-Length"
+            )
 
             if content_length:
                 try:
@@ -127,7 +152,9 @@ async def download_python_file(url: str):
             chunks = []
             total_size = 0
 
-            async for chunk in response.content.iter_chunked(65536):
+            async for chunk in response.content.iter_chunked(
+                65536
+            ):
                 total_size += len(chunk)
 
                 if total_size > MAX_FILE_SIZE:
@@ -139,12 +166,14 @@ async def download_python_file(url: str):
 
     try:
         return b"".join(chunks).decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise RuntimeError("Файл должен иметь кодировку UTF-8")
+    except UnicodeDecodeError as exc:
+        raise RuntimeError(
+            "Файл должен иметь кодировку UTF-8"
+        ) from exc
 
 
 class GithubDlm(Module):
-    """Загрузка и управление Hikka-модулями."""
+    """Загрузка и управление скачанными Hikka-модулями."""
 
     strings = {"name": "GitHub DLM"}
 
@@ -153,7 +182,10 @@ class GithubDlm(Module):
         self.client = client
 
     def _is_owner(self, event):
-        return can_run(event.sender_id, owner_only=True)
+        return can_run(
+            event.sender_id,
+            owner_only=True,
+        )
 
     @command()
     async def dlm(self, event):
@@ -197,15 +229,24 @@ class GithubDlm(Module):
             )
             return
 
-        os.makedirs(MODULES_DIR, exist_ok=True)
-
-        save_path = os.path.join(MODULES_DIR, filename)
-        tmp_path = os.path.join(
+        os.makedirs(
             MODULES_DIR,
-            f"_nexus_tmp_{filename}",
+            exist_ok=True,
         )
 
-        file_exists = os.path.exists(save_path)
+        save_path = os.path.join(
+            MODULES_DIR,
+            filename,
+        )
+
+        # Временный файл не имеет расширения .py,
+        # поэтому Loader не сможет принять его за модуль.
+        tmp_path = os.path.join(
+            MODULES_DIR,
+            f"_nexus_tmp_{filename}.tmp",
+        )
+
+        file_exists = os.path.isfile(save_path)
 
         if file_exists and not force:
             await event.edit(
@@ -224,7 +265,7 @@ class GithubDlm(Module):
             content = await download_python_file(raw_url)
         except Exception as exc:
             await msg.edit(
-                f"❌ Ошибка скачивания: "
+                "❌ Ошибка скачивания: "
                 f"<code>{escape(str(exc))}</code>",
                 parse_mode="html",
             )
@@ -234,18 +275,30 @@ class GithubDlm(Module):
 
         if not valid:
             await msg.edit(
-                f"❌ Файл не прошёл проверку:\n"
+                "❌ Файл не прошёл проверку:\n"
                 f"<code>{escape(error)}</code>",
                 parse_mode="html",
             )
             return
 
+        new_file_installed = False
+
         try:
-            with open(tmp_path, "w", encoding="utf-8") as file:
+            with open(
+                tmp_path,
+                "w",
+                encoding="utf-8",
+                newline="",
+            ) as file:
                 file.write(content)
 
+            # Обновление существующего файла.
+            # Новая версия применится после перезапуска.
             if file_exists:
-                os.replace(tmp_path, save_path)
+                os.replace(
+                    tmp_path,
+                    save_path,
+                )
 
                 await msg.edit(
                     f"✅ Файл <code>{escape(filename)}</code> обновлён.\n"
@@ -263,42 +316,76 @@ class GithubDlm(Module):
             if loader_instance is None:
                 from core.loader import ModuleLoader
 
-                loader_instance = ModuleLoader(self.client)
+                loader_instance = ModuleLoader(
+                    self.client
+                )
                 self.client.loader = loader_instance
 
-            result = loader_instance.load_hikka_module(
+            # Сначала сохраняем файл по постоянному пути.
+            os.replace(
                 tmp_path,
+                save_path,
+            )
+            new_file_installed = True
+
+            from core.loader import DOWNLOADED_CATEGORY
+
+            result = loader_instance.load_hikka_module(
+                save_path,
                 self.prefix,
+                category=DOWNLOADED_CATEGORY,
             )
 
             if not result:
-                if os.path.exists(tmp_path):
-                    os.remove(tmp_path)
+                if os.path.exists(save_path):
+                    os.remove(save_path)
+
+                new_file_installed = False
 
                 await msg.edit(
                     "❌ Не удалось загрузить модуль. "
-                    "Временный файл удалён.",
+                    "Сохранённый файл удалён.",
                     parse_mode="html",
                 )
                 return
 
-            os.replace(tmp_path, save_path)
-
             await msg.edit(
                 f"✅ Модуль <code>{escape(filename)}</code> "
-                "загружен и сохранён.",
+                "загружен и сохранён в скачанные модули.",
                 parse_mode="html",
             )
 
         except Exception as exc:
-            if os.path.exists(tmp_path):
+            for path in (tmp_path,):
+                if os.path.exists(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+
+            if new_file_installed and os.path.exists(save_path):
                 try:
-                    os.remove(tmp_path)
+                    os.remove(save_path)
                 except OSError:
                     pass
 
             await msg.edit(
-                f"❌ Ошибка загрузки: "
+                "❌ Ошибка загрузки: "
+                f"<code>{escape(str(exc))}</code>",
+                parse_mode="html",
+            )
+
+
+        except Exception as exc:
+            for path in (tmp_path,):
+                if os.path.exists(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+
+            await msg.edit(
+                "❌ Ошибка загрузки: "
                 f"<code>{escape(str(exc))}</code>",
                 parse_mode="html",
             )

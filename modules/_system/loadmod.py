@@ -1,3 +1,4 @@
+
 import os
 import sys
 import ast
@@ -11,11 +12,17 @@ import html
 
 from hikka_compat.loader import Module, command
 from core.permissions import is_owner
+from core.loader import DOWNLOADED_CATEGORY
 
 
 MODULES_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
     "modules",
+)
+
+DOWNLOADED_DIR = os.path.join(
+    MODULES_DIR,
+    "_downloaded",
 )
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -197,7 +204,7 @@ class LoadMod(Module):
 
     @command()
     async def unloadmod(self, event):
-        """Выгрузить ранее загруженный Hikka-модуль."""
+        """Выгрузить ранее загруженный скачанный Hikka-модуль."""
 
         if not self._is_owner(event):
             await event.edit(
@@ -251,7 +258,7 @@ class LoadMod(Module):
             return
 
         module_path = os.path.join(
-            MODULES_DIR,
+            DOWNLOADED_DIR,
             filename,
         )
 
@@ -285,17 +292,13 @@ class LoadMod(Module):
                 parse_mode="html",
             )
 
-
     async def _restore_old_module(
         self,
         loader_instance,
         save_path,
         old_module_unloaded,
     ):
-        """
-        Повторно загрузить старую версию,
-        если она была выгружена перед обновлением.
-        """
+        """Восстановить старую версию скачанного модуля."""
         if not old_module_unloaded:
             return True
 
@@ -303,6 +306,7 @@ class LoadMod(Module):
             restored = loader_instance.load_hikka_module(
                 save_path,
                 self.prefix,
+                category=DOWNLOADED_CATEGORY,
             )
 
             return bool(restored)
@@ -477,14 +481,14 @@ class LoadMod(Module):
                     )
                     return
 
-        # Подготавливаем пути.
+        # Подготавливаем папку скачанных модулей.
         os.makedirs(
-            MODULES_DIR,
+            DOWNLOADED_DIR,
             exist_ok=True,
         )
 
         save_path = os.path.join(
-            MODULES_DIR,
+            DOWNLOADED_DIR,
             filename,
         )
 
@@ -540,11 +544,12 @@ class LoadMod(Module):
 
             old_module_unloaded = unloaded_count > 0
 
-            # Загружаем новую версию.
+            # Загружаем новую версию как скачанный модуль.
             result = loader_instance.load_hikka_module(
                 temp_path,
                 self.prefix,
                 module_file=save_path,
+                category=DOWNLOADED_CATEGORY,
             )
 
             if not result:
