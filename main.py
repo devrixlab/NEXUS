@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import traceback
+import unicodedata
 
 from telethon import TelegramClient
 from telethon.errors import SessionPasswordNeededError
@@ -77,8 +78,9 @@ async def authorize(client):
     print("1. Авторизация по номеру телефона")
     print("2. Авторизация через QR-код")
 
-    choice = input(
-        "Выберите способ авторизации (1/2): "
+    choice = unicodedata.normalize(
+        "NFKC",
+        input("Выберите способ авторизации (1/2): "),
     ).strip()
 
     if choice == "1":
