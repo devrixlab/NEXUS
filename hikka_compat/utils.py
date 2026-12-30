@@ -1,6 +1,7 @@
 # hikka_compat/utils.py
 import asyncio
 
+
 async def answer(message, text, **kwargs):
     kwargs.setdefault("parse_mode", "html")
     try:

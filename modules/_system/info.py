@@ -1,9 +1,10 @@
 # modules/_system/info.py
-import os
-import time
 import platform
+import time
+
 import psutil
 from telethon.tl.functions.help import GetConfigRequest
+
 from .. import loader, utils
 
 

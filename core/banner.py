@@ -13,7 +13,7 @@ def get_banner():
     PURPLE = "\033[95m"
     RESET = "\033[0m"
     BOLD = "\033[1m"
-    
+
     # Если терминал не поддерживает цвета (например, при перенаправлении в файл)
     if not sys.stdout.isatty():
         CYAN = PURPLE = RESET = BOLD = ""

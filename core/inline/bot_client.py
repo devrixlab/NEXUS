@@ -1,10 +1,10 @@
 
 import asyncio
+import contextlib
 import logging
 import math
 
 import aiohttp
-
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +123,7 @@ class BotClient:
         except BotAPIError:
             raise
 
-        except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+        except (TimeoutError, aiohttp.ClientError) as error:
             raise BotAPIError(
                 "Не удалось связаться с Telegram Bot API"
             ) from error
@@ -469,13 +469,11 @@ class BotClient:
     async def _wait_before_retry(self, delay):
         """Ожидает повторного запроса или команды остановки."""
 
-        try:
+        with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(
                 self._stop_event.wait(),
                 timeout=delay,
             )
-        except asyncio.TimeoutError:
-            pass
 
     async def _polling_loop(self):
         offset = None
@@ -559,14 +557,11 @@ class BotClient:
         task = self._polling_task
         self._polling_task = None
 
-        if task is not None:
-            if task is not asyncio.current_task():
-                task.cancel()
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
 
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
 
         self._update_handler = None
 

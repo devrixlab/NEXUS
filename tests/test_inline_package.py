@@ -26,7 +26,7 @@ def test_public_exports():
         "InlineManagerError",
     }
 
-    import core.inline as inline
+    from core import inline
 
     assert set(inline.__all__) == expected
 
@@ -45,12 +45,11 @@ def test_public_classes_are_importable():
 
 
 def test_public_imports_are_same_objects():
-    from core.inline.manager import (
-        InlineManager as DirectInlineManager,
-    )
-
     from core.inline.engine import (
         InlineEngine as DirectInlineEngine,
+    )
+    from core.inline.manager import (
+        InlineManager as DirectInlineManager,
     )
 
     assert InlineManager is DirectInlineManager

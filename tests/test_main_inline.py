@@ -221,9 +221,9 @@ def test_inline_watchdog_uses_exponential_backoff(monkeypatch):
 
             if len(delays) == 3:
                 stop_event.set()
-                raise asyncio.TimeoutError
+                raise TimeoutError
 
-            raise asyncio.TimeoutError
+            raise TimeoutError
 
         monkeypatch.setattr(
             main.asyncio,

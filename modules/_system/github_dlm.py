@@ -1,16 +1,16 @@
 
+import ast
+import contextlib
 import os
 import re
-import ast
-import aiohttp
-
 from html import escape
 from pathlib import PurePosixPath
 from urllib.parse import urlparse
 
-from hikka_compat.loader import Module, command
-from core.permissions import can_run
+import aiohttp
 
+from core.permissions import can_run
+from hikka_compat.loader import Module, command
 
 PROJECT_DIR = os.path.dirname(
     os.path.dirname(
@@ -126,43 +126,42 @@ async def download_python_file(url: str):
 
     async with aiohttp.ClientSession(
         timeout=timeout
-    ) as session:
-        async with session.get(
-            url,
-            allow_redirects=False,
-        ) as response:
-            if response.status != 200:
-                raise RuntimeError(
-                    f"GitHub вернул HTTP {response.status}"
-                )
-
-            content_length = response.headers.get(
-                "Content-Length"
+    ) as session, session.get(
+        url,
+        allow_redirects=False,
+    ) as response:
+        if response.status != 200:
+            raise RuntimeError(
+                f"GitHub вернул HTTP {response.status}"
             )
 
-            if content_length:
-                try:
-                    if int(content_length) > MAX_FILE_SIZE:
-                        raise RuntimeError(
-                            "Файл превышает лимит 5 МБ"
-                        )
-                except ValueError:
-                    pass
+        content_length = response.headers.get(
+            "Content-Length"
+        )
 
-            chunks = []
-            total_size = 0
-
-            async for chunk in response.content.iter_chunked(
-                65536
-            ):
-                total_size += len(chunk)
-
-                if total_size > MAX_FILE_SIZE:
+        if content_length:
+            try:
+                if int(content_length) > MAX_FILE_SIZE:
                     raise RuntimeError(
                         "Файл превышает лимит 5 МБ"
                     )
+            except ValueError:
+                pass
 
-                chunks.append(chunk)
+        chunks = []
+        total_size = 0
+
+        async for chunk in response.content.iter_chunked(
+            65536
+        ):
+            total_size += len(chunk)
+
+            if total_size > MAX_FILE_SIZE:
+                raise RuntimeError(
+                    "Файл превышает лимит 5 МБ"
+                )
+
+            chunks.append(chunk)
 
     try:
         return b"".join(chunks).decode("utf-8-sig")
@@ -358,16 +357,12 @@ class GithubDlm(Module):
         except Exception as exc:
             for path in (tmp_path,):
                 if os.path.exists(path):
-                    try:
+                    with contextlib.suppress(OSError):
                         os.remove(path)
-                    except OSError:
-                        pass
 
             if new_file_installed and os.path.exists(save_path):
-                try:
+                with contextlib.suppress(OSError):
                     os.remove(save_path)
-                except OSError:
-                    pass
 
             await msg.edit(
                 "❌ Ошибка загрузки: "
@@ -376,13 +371,10 @@ class GithubDlm(Module):
             )
 
 
-        except Exception as exc:
             for path in (tmp_path,):
                 if os.path.exists(path):
-                    try:
+                    with contextlib.suppress(OSError):
                         os.remove(path)
-                    except OSError:
-                        pass
 
             await msg.edit(
                 "❌ Ошибка загрузки: "

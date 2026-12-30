@@ -10,7 +10,6 @@ from core.inline.bot_factory import (
 )
 from core.inline.registry import BotRegistry
 
-
 TOKEN = "123456789:TEST_SECRET_TOKEN_123456789012345"
 
 

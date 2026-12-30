@@ -1,7 +1,9 @@
 # modules/core_stability.py
-from core.base import Module, command
+
 from telethon import events
-import traceback
+
+from core.base import Module, command
+
 
 class StabilityModule(Module):
     name = "Stability"
@@ -23,7 +25,7 @@ class StabilityModule(Module):
         )
 
     async def _error_handler(self, event):
-        # Этот метод не будет вызываться напрямую, 
+        # Этот метод не будет вызываться напрямую,
         # он нужен для перехвата ошибок через client.loop.set_exception_handler
         pass
 

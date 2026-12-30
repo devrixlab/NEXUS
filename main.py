@@ -1,5 +1,6 @@
 
 import asyncio
+import contextlib
 import getpass
 import html
 import json
@@ -11,12 +12,11 @@ import unicodedata
 from telethon import TelegramClient
 from telethon.errors import SessionPasswordNeededError
 
-from config import API_ID, API_HASH, PREFIX, OWNER_ID
-from core.loader import ModuleLoader
-from core.logger import setup_logger
+from config import API_HASH, API_ID, OWNER_ID, PREFIX
 from core.banner import print_banner
 from core.inline import BotRegistry, InlineManager
-
+from core.loader import ModuleLoader
+from core.logger import setup_logger
 
 setup_logger()
 print_banner()
@@ -50,7 +50,6 @@ def get_saved_prefix():
     try:
         with open(
             "config_userbot.json",
-            "r",
             encoding="utf-8",
         ) as file:
             data = json.load(file)
@@ -129,7 +128,7 @@ async def authorize(client):
                 await qr.wait()
                 break
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 print("\n[Auth] QR-код истёк. Создаю новый...")
                 await qr.recreate()
 
@@ -171,7 +170,7 @@ class TelegramLogHandler(logging.Handler):
                 return
 
             async def send_error():
-                try:
+                with contextlib.suppress(Exception):
                     await self.client.send_message(
                         self.chat_id,
                         (
@@ -180,8 +179,6 @@ class TelegramLogHandler(logging.Handler):
                         ),
                         parse_mode="html",
                     )
-                except Exception:
-                    pass
 
             loop.create_task(send_error())
 
@@ -272,13 +269,11 @@ async def inline_watchdog(
         if manager.is_running:
             retry_delay = initial_retry_delay
 
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
                     stop_event.wait(),
                     timeout=check_interval,
                 )
-            except asyncio.TimeoutError:
-                pass
 
             continue
 
@@ -315,13 +310,11 @@ async def inline_watchdog(
                 retry_delay,
             )
 
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
                     stop_event.wait(),
                     timeout=retry_delay,
                 )
-            except asyncio.TimeoutError:
-                pass
 
             retry_delay = min(
                 retry_delay * 2,

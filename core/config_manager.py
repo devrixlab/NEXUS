@@ -1,4 +1,5 @@
 
+import contextlib
 import json
 import os
 import tempfile
@@ -48,7 +49,6 @@ class ConfigManager:
         try:
             with open(
                 self.native_config_file,
-                "r",
                 encoding="utf-8",
             ) as file:
                 data = json.load(file)
@@ -92,10 +92,8 @@ class ConfigManager:
             )
 
         except Exception:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(tmp_path)
-            except OSError:
-                pass
             raise
 
     # --------------------------------------------------

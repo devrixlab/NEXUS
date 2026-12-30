@@ -10,7 +10,6 @@ from core.inline.manager import (
     InlineManagerError,
 )
 
-
 OWNER_ID = 123456789
 
 

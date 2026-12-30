@@ -1,13 +1,14 @@
 # modules/_system/backup.py
-import os
+import contextlib
 import io
-import json
-import zipfile
+import os
 import shutil
+import zipfile
 from datetime import datetime
-from .. import loader, utils
+
 from core.permissions import is_owner
 
+from .. import loader, utils
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BACKUP_DIR = os.path.join(BASE_DIR, "backups")
@@ -106,10 +107,8 @@ class BackupMod(loader.Module):
             from config import OWNER_ID
             await self.client.send_file(OWNER_ID, path, caption=f"📦 {name}")
         except Exception:
-            try:
+            with contextlib.suppress(Exception):
                 await self.client.send_file(message.chat_id, path, caption=f"📦 {name}")
-            except Exception:
-                pass
 
     # -------- список --------
 
@@ -212,7 +211,7 @@ class BackupMod(loader.Module):
             return
 
         # авто-бэкап текущего состояния перед восстановлением
-        safety_path, safety_name, _, _ = self._build_zip()
+        _safety_path, safety_name, _, _ = self._build_zip()
 
         try:
             count = self._restore_zip(data)

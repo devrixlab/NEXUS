@@ -1,6 +1,8 @@
 # modules/help.py
-from .. import loader, utils
 from telethon import Button
+
+from .. import loader, utils
+
 
 @loader.tds
 class HelpMod(loader.Module):
@@ -8,9 +10,12 @@ class HelpMod(loader.Module):
     strings = {"name": "Help"}
 
     def _get_cmd_name(self, attr_name):
-        if attr_name.endswith("_cmd"): return attr_name[:-4]
-        if attr_name.endswith("cmd"): return attr_name[:-3]
-        if attr_name.startswith("cmd_"): return attr_name[4:]
+        if attr_name.endswith("_cmd"):
+            return attr_name[:-4]
+        if attr_name.endswith("cmd"):
+            return attr_name[:-3]
+        if attr_name.startswith("cmd_"):
+            return attr_name[4:]
         return attr_name
 
     def _get_doc(self, attr):
@@ -21,11 +26,13 @@ class HelpMod(loader.Module):
         return doc
 
     def _is_cmd(self, attr_name, attr):
-        if not callable(attr): return False
-        if hasattr(attr, "_is_command"): return True
-        if attr_name.endswith("cmd"): return True
-        if attr_name.startswith("cmd_"): return True
-        return False
+        if not callable(attr):
+            return False
+        if hasattr(attr, "_is_command"):
+            return True
+        if attr_name.endswith("cmd"):
+            return True
+        return bool(attr_name.startswith("cmd_"))
 
     @loader.command(ru_doc="Показать список всех команд")
     async def helpcmd(self, message):

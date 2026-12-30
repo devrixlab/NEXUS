@@ -10,8 +10,7 @@ import hikka_compat.utils as compat_utils
 sys.modules.setdefault("modules.loader", compat_loader)
 sys.modules.setdefault("modules.utils", compat_utils)
 
-from modules._system.updater import UpdaterMod
-
+from modules._system.updater import UpdaterMod # noqa: E402, I001
 
 def make_updater():
     updater = UpdaterMod.__new__(UpdaterMod)

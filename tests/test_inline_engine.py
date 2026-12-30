@@ -7,7 +7,6 @@ from core.inline.engine import (
     InlineEngineError,
 )
 
-
 OWNER_ID = 123456789
 OTHER_ID = 987654321
 
@@ -132,7 +131,8 @@ def test_invalid_command_name(engine):
 def test_duplicate_command_is_rejected(engine):
     instance, _ = engine
 
-    handler = lambda query, arguments: []
+    def handler(query, arguments):
+        return []
 
     instance.register_command("config", handler)
 
@@ -166,7 +166,8 @@ def test_register_callback(engine):
 def test_duplicate_callback_is_rejected(engine):
     instance, _ = engine
 
-    handler = lambda callback, payload: None
+    def handler(callback, payload):
+        return None
 
     instance.register_callback("save", handler)
 

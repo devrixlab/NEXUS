@@ -1,8 +1,10 @@
 
+import contextlib
+
 from core.base import Module, command
-from core.permissions import is_owner
 from core.config_manager import ConfigManager
 from core.inline.engine import InlineEngine
+from core.permissions import is_owner
 
 
 class ConfigModule(Module):
@@ -784,7 +786,7 @@ class ConfigModule(Module):
         )
 
         if inline_message_id and self.inline_manager.bot:
-            try:
+            with contextlib.suppress(Exception):
                 await self._render_callback(
                     {
                         "inline_message_id": inline_message_id,
@@ -795,8 +797,6 @@ class ConfigModule(Module):
                     ),
                 )
 
-            except Exception:
-                pass
 
     # --------------------------------------------------
     # Команда открытия CFG

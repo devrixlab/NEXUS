@@ -1,7 +1,8 @@
 import asyncio
 
-from .. import loader, utils
 from core.permissions import is_owner
+
+from .. import loader, utils
 
 
 class RestartMod(loader.Module):

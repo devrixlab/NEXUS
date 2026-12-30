@@ -1,19 +1,18 @@
 
-import os
-import sys
-import re
-import types
 import importlib
 import importlib.util
 import inspect
+import os
+import re
+import sys
 import traceback
+import types
+from importlib.machinery import SourceFileLoader
 
 import telethon
 from telethon import TelegramClient
-from importlib.machinery import SourceFileLoader
 
 from .base import Module
-
 
 PROJECT_DIR = os.path.dirname(
     os.path.dirname(os.path.abspath(__file__))
@@ -44,7 +43,6 @@ class ModuleLoader:
         try:
             with open(
                 filepath,
-                "r",
                 encoding="utf-8",
             ) as file:
                 head = file.read(4000)

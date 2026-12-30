@@ -1,12 +1,12 @@
 
 import asyncio
+import contextlib
 import inspect
 import re
 import secrets
 
 from core.inline.bot_client import BotClient
 from core.inline.registry import BotRegistry
-
 
 BOTFATHER = "BotFather"
 
@@ -170,22 +170,18 @@ class BotFactory:
             return updated_record
 
         except asyncio.CancelledError:
-            try:
+            with contextlib.suppress(Exception):
                 self.registry.mark_inline_pending(
                     record.owner_id,
                 )
-            except Exception:
-                pass
 
             raise
 
         except Exception as error:
-            try:
+            with contextlib.suppress(Exception):
                 self.registry.mark_inline_failed(
                     record.owner_id,
                 )
-            except Exception:
-                pass
 
             raise BotFactoryError(
                 "Бот создан, но не удалось включить Inline Mode. "

@@ -2,9 +2,11 @@ import asyncio
 
 from hikka_compat.loader import (
     ConfigValue,
-    ModuleConfig,
     Module,
+    ModuleConfig,
+    callback_handler,
     command,
+    watcher,
 )
 
 
@@ -99,7 +101,6 @@ def test_command_is_registered(monkeypatch, tmp_path):
     assert len(client.handlers) == 2
 
     module._db.close()
-from hikka_compat.loader import watcher, callback_handler
 
 
 def test_watcher_is_registered_and_executable(monkeypatch, tmp_path):

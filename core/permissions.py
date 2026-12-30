@@ -5,7 +5,6 @@ import json
 import os
 import sqlite3
 
-
 SUDO_DB_PATH = os.path.join(
     "hikka_data",
     "SecurityMod.db",

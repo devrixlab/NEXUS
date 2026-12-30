@@ -8,7 +8,6 @@ from core.inline.bot_client import (
     BotClient,
 )
 
-
 TOKEN = "123456789:TEST_SECRET_TOKEN_123456789012345"
 
 
@@ -594,7 +593,7 @@ def test_polling_retries_temporary_api_error():
 
 def test_polling_uses_retry_after():
     async def scenario():
-        client, session = make_client([
+        client, _session = make_client([
             api_success({"id": 123456789}),
             api_error(
                 429,

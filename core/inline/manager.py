@@ -1,5 +1,6 @@
 
 import asyncio
+import contextlib
 
 from core.inline.bot_client import BotClient
 from core.inline.bot_factory import BotFactory
@@ -252,10 +253,8 @@ class InlineManager:
     async def _cleanup_bot(bot):
         """Best-effort очистка после неудачного запуска."""
 
-        try:
+        with contextlib.suppress(BaseException):
             await bot.stop()
-        except BaseException:
-            pass
 
     async def _stop_stale_bot(self):
         """

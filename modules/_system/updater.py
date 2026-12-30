@@ -83,7 +83,7 @@ class UpdaterMod(loader.Module):
         code, stdout, _ = self._run_git(
             ["rev-parse", "--is-inside-work-tree"]
         )
-        return code == 0 and stdout.strip() == "true" 
+        return code == 0 and stdout.strip() == "true"
     def _escape(self, value):
         return utils.escape_html(str(value or ""))[-300:]
 
@@ -160,7 +160,7 @@ class UpdaterMod(loader.Module):
             await self._send_git_error(message, error)
             return
 
-        code, remote_hash, error = self._run_git(
+        code, _remote_hash, error = self._run_git(
             ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]
         )
 
@@ -190,7 +190,6 @@ class UpdaterMod(loader.Module):
             try:
                 with open(
                     "requirements.txt",
-                    "r",
                     encoding="utf-8",
                 ) as file:
                     requirements_before = file.read()
@@ -216,7 +215,6 @@ class UpdaterMod(loader.Module):
             try:
                 with open(
                     "requirements.txt",
-                    "r",
                     encoding="utf-8",
                 ) as file:
                     requirements_after = file.read()

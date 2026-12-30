@@ -1,15 +1,14 @@
 
+import contextlib
 import os
 import re
 import sqlite3
 import uuid
-
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
-
 
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 DATABASE_DIR = PROJECT_DIR / "hikka_data"
@@ -80,7 +79,7 @@ class BotRegistry:
 
     @staticmethod
     def _now():
-        return datetime.now(timezone.utc).isoformat()
+        return datetime.now(UTC).isoformat()
 
     def _connect(self):
         connection = sqlite3.connect(
@@ -131,10 +130,8 @@ class BotRegistry:
                 """
             )
 
-        try:
+        with contextlib.suppress(OSError):
             os.chmod(self.database_path, 0o600)
-        except OSError:
-            pass
 
     def _to_record(self, row, include_token=False):
         token = None

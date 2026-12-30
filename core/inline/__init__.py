@@ -4,7 +4,6 @@ from core.inline.engine import InlineEngine, InlineEngineError
 from core.inline.manager import InlineManager, InlineManagerError
 from core.inline.registry import BotRecord, BotRegistry
 
-
 __all__ = [
     "BotAPIError",
     "BotClient",

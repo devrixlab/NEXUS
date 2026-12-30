@@ -1,8 +1,8 @@
 
 from core.loader import (
-    ModuleLoader,
-    SYSTEM_CATEGORY,
     DOWNLOADED_CATEGORY,
+    SYSTEM_CATEGORY,
+    ModuleLoader,
 )
 
 

@@ -1,14 +1,16 @@
 
-import re
-import os
+import contextlib
 import json
+import os
+import re
 import sqlite3
 import time
+
+from telethon import events
 
 from core.base import Module as BaseModule
 from core.message_proxy import HtmlMessageProxy
 from core.permissions import can_run
-from telethon import events
 
 
 def tds(func):
@@ -261,9 +263,7 @@ class Module(BaseModule):
                 or attr_name.endswith("cmd")
             ):
                 cmd_name = (
-                    attr_name[:-3]
-                    if attr_name.endswith("cmd")
-                    else attr_name
+                    attr_name.removesuffix("cmd")
                 )
 
                 async def wrapped(event, _attr=attr):
@@ -525,16 +525,12 @@ class Module(BaseModule):
                 )
 
             elif isinstance(default, int):
-                try:
+                with contextlib.suppress(ValueError):
                     value = int(value)
-                except ValueError:
-                    pass
 
             elif isinstance(default, float):
-                try:
+                with contextlib.suppress(ValueError):
                     value = float(value)
-                except ValueError:
-                    pass
 
             self.config._config[key] = value
             self._save_config_to_db()

@@ -10,7 +10,6 @@ from core.inline.manager import (
     InlineManagerError,
 )
 
-
 OWNER_ID = 123456789
 TOKEN = "123456789:TEST_SECRET_TOKEN_123456789012345"
 
@@ -181,7 +180,8 @@ def test_register_callback_before_start(manager):
 
 
 def test_duplicate_command_is_rejected(manager):
-    handler = lambda query, arguments: []
+    def handler(query, arguments):
+        return []
 
     manager.register_command("config", handler)
 
@@ -190,7 +190,8 @@ def test_duplicate_command_is_rejected(manager):
 
 
 def test_duplicate_callback_is_rejected(manager):
-    handler = lambda callback, payload: None
+    def handler(callback, payload):
+        return None
 
     manager.register_callback("save", handler)
 

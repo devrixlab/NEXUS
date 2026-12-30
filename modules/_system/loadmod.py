@@ -1,19 +1,19 @@
 
-import os
-import sys
 import ast
 import asyncio
-import importlib.util
-import subprocess
-import re
-import shutil
-import shlex
+import contextlib
 import html
+import importlib.util
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
 
-from hikka_compat.loader import Module, command
-from core.permissions import is_owner
 from core.loader import DOWNLOADED_CATEGORY
-
+from core.permissions import is_owner
+from hikka_compat.loader import Module, command
 
 MODULES_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
@@ -88,9 +88,8 @@ def extract_imports(content: str):
             for alias in node.names:
                 imports.add(alias.name.split(".")[0])
 
-        elif isinstance(node, ast.ImportFrom):
-            if node.module and node.level == 0:
-                imports.add(node.module.split(".")[0])
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            imports.add(node.module.split(".")[0])
 
     return imports
 
@@ -133,8 +132,8 @@ def validate_python(content: str):
     except SyntaxError as error:
         return (
             False,
-            f"Синтаксическая ошибка: "
-            f"{error.msg} (строка {error.lineno})",
+            (f"Синтаксическая ошибка: "
+            f"{error.msg} (строка {error.lineno})"),
         )
 
     return True, None
@@ -578,12 +577,10 @@ class LoadMod(Module):
         except Exception as error:
             # Удаляем экземпляр новой версии, если он успел загрузиться.
             if new_module_loaded:
-                try:
+                with contextlib.suppress(Exception):
                     loader_instance.unload_hikka_module(
                         save_path
                     )
-                except Exception:
-                    pass
 
             # Восстанавливаем старый файл.
             if backup_created and os.path.exists(backup_path):
@@ -603,9 +600,8 @@ class LoadMod(Module):
                     )
                     return
 
-            elif not had_old:
-                if os.path.exists(save_path):
-                    os.remove(save_path)
+            elif not had_old and os.path.exists(save_path):
+                os.remove(save_path)
 
             # Возвращаем старый экземпляр в работу.
             restored = await self._restore_old_module(
@@ -634,7 +630,5 @@ class LoadMod(Module):
         finally:
             # Удаляем временный файл.
             if os.path.exists(temp_path):
-                try:
+                with contextlib.suppress(OSError):
                     os.remove(temp_path)
-                except OSError:
-                    pass

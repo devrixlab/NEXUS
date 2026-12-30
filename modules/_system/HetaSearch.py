@@ -1,11 +1,11 @@
 # modules/_system/HetaSearch.py
-import asyncio
 import json
 import re
 import time
-import aiohttp
-from .. import loader, utils
 
+import aiohttp
+
+from .. import loader, utils
 
 DEFAULT_REPOS = [
     "https://github.com/ame-repo/ame_repo",
@@ -65,11 +65,10 @@ class HetaSearchMod(loader.Module):
 
     async def _fetch_text(self, url):
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(url, timeout=15) as resp:
-                    if resp.status != 200:
-                        return None
-                    return await resp.text()
+            async with aiohttp.ClientSession() as session, session.get(url, timeout=15) as resp:
+                if resp.status != 200:
+                    return None
+                return await resp.text()
         except Exception:
             return None
 
@@ -88,7 +87,7 @@ class HetaSearchMod(loader.Module):
                     continue
                 text = await self._fetch_text(full_url)
                 if text:
-                    lines = [l.strip() for l in text.splitlines() if l.strip()]
+                    lines = [line.strip() for line in text.splitlines() if line.strip()]
                     if lines:
                         break
             if lines:
@@ -106,7 +105,7 @@ class HetaSearchMod(loader.Module):
                         if isinstance(data, list):
                             lines = [str(x) for x in data]
                         elif isinstance(data, dict):
-                            lines = [str(k) for k in data.keys()]
+                            lines = [str(k) for k in data]
                     except Exception:
                         pass
                 if lines:

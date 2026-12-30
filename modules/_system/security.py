@@ -1,12 +1,13 @@
 
 # modules/_system/security.py
 
-from .. import loader, utils
 from core.permissions import (
+    _normalize_user_id,
     is_owner,
     is_sudo,
-    _normalize_user_id,
 )
+
+from .. import loader, utils
 
 
 class SecurityMod(loader.Module):
